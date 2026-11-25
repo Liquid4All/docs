@@ -160,8 +160,48 @@
                 "root": "lfm/fine-tuning/overview",
                 "expanded": true,
                 "pages": [
-                  "lfm/fine-tuning/datasets"
+                  "lfm/fine-tuning/choose-a-method",
+                  "lfm/fine-tuning/datasets",
+                  "lfm/fine-tuning/hardware"
                 ]
+              },
+              {
+                "group": "Techniques",
+                "icon": {"name": "flask", "style": "light"},
+                "root": "lfm/fine-tuning/techniques",
+                "pages": [
+                  "lfm/fine-tuning/techniques/cpt",
+                  "lfm/fine-tuning/techniques/sft",
+                  "lfm/fine-tuning/techniques/dpo",
+                  "lfm/fine-tuning/techniques/grpo"
+                ],
+                "expanded": false
+              },
+              {
+                "group": "Model types",
+                "icon": {"name": "cubes", "style": "light"},
+                "root": "lfm/fine-tuning/model-types",
+                "pages": [
+                  "lfm/fine-tuning/model-types/text",
+                  "lfm/fine-tuning/model-types/vision",
+                  "lfm/fine-tuning/model-types/audio",
+                  "lfm/fine-tuning/model-types/omni",
+                  "lfm/fine-tuning/model-types/decision-models",
+                  "lfm/fine-tuning/model-types/embeddings",
+                  "lfm/fine-tuning/model-types/moe"
+                ],
+                "expanded": false
+              },
+              {
+                "group": "After training",
+                "icon": {"name": "rocket", "style": "light"},
+                "root": "lfm/fine-tuning/after-training",
+                "pages": [
+                  "lfm/fine-tuning/after-training/evaluate",
+                  "lfm/fine-tuning/after-training/merge-and-export",
+                  "lfm/fine-tuning/after-training/troubleshooting"
+                ],
+                "expanded": false
               },
               {
                 "group": "Fine-tuning frameworks",

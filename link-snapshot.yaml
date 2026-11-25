@@ -156,12 +156,31 @@ active:
   - /guides/use-case-evaluation
   - /leap/edge-sdk/overview
   - /lfm/fine-tuning
+  - /lfm/fine-tuning/after-training
+  - /lfm/fine-tuning/after-training/evaluate
+  - /lfm/fine-tuning/after-training/merge-and-export
+  - /lfm/fine-tuning/after-training/troubleshooting
+  - /lfm/fine-tuning/choose-a-method
   - /lfm/fine-tuning/datasets
   - /lfm/fine-tuning/frameworks
   - /lfm/fine-tuning/halo
+  - /lfm/fine-tuning/hardware
   - /lfm/fine-tuning/leap-finetune
   - /lfm/fine-tuning/liquid-finetune
+  - /lfm/fine-tuning/model-types
+  - /lfm/fine-tuning/model-types/audio
+  - /lfm/fine-tuning/model-types/decision-models
+  - /lfm/fine-tuning/model-types/embeddings
+  - /lfm/fine-tuning/model-types/moe
+  - /lfm/fine-tuning/model-types/omni
+  - /lfm/fine-tuning/model-types/text
+  - /lfm/fine-tuning/model-types/vision
   - /lfm/fine-tuning/overview
+  - /lfm/fine-tuning/techniques
+  - /lfm/fine-tuning/techniques/cpt
+  - /lfm/fine-tuning/techniques/dpo
+  - /lfm/fine-tuning/techniques/grpo
+  - /lfm/fine-tuning/techniques/sft
   - /lfm/fine-tuning/trl
   - /lfm/fine-tuning/unsloth
   - /lfm/frameworks/leap
