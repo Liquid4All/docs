@@ -158,7 +158,7 @@ active:
   - /lfm/fine-tuning
   - /lfm/fine-tuning/after-training
   - /lfm/fine-tuning/after-training/evaluate
-  - /lfm/fine-tuning/after-training/merge-and-export
+  - /lfm/fine-tuning/after-training/export-and-deploy
   - /lfm/fine-tuning/after-training/troubleshooting
   - /lfm/fine-tuning/choose-a-method
   - /lfm/fine-tuning/datasets
@@ -282,5 +282,7 @@ active:
 #   - url: /lfm/another-old-thing
 #     reason: "Page retired in DOC-12; no substitute exists."
 deleted:
+  - url: /lfm/fine-tuning/after-training/merge-and-export
+    reason: Renamed to export-and-deploy before the page was published.
   - url: /lfm/models/lfm25-1.2b-base
     reason: Base models are not included in the documentation.

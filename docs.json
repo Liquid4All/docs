@@ -198,7 +198,7 @@
                 "root": "lfm/fine-tuning/after-training",
                 "pages": [
                   "lfm/fine-tuning/after-training/evaluate",
-                  "lfm/fine-tuning/after-training/merge-and-export",
+                  "lfm/fine-tuning/after-training/export-and-deploy",
                   "lfm/fine-tuning/after-training/troubleshooting"
                 ],
                 "expanded": false
