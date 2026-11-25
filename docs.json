@@ -154,15 +154,15 @@
           {
             "group": "Fine-tune",
             "pages": [
+              "lfm/fine-tuning/overview",
+              "lfm/fine-tuning/datasets",
               {
-                "group": "Fine-tuning",
+                "group": "Fine-tuning frameworks",
                 "icon": {"name": "sliders", "style": "light"},
                 "pages": [
-                  "lfm/fine-tuning/overview",
-                  "lfm/fine-tuning/liquid-finetune",
-                  "lfm/fine-tuning/datasets",
-                  "lfm/fine-tuning/trl",
                   "lfm/fine-tuning/unsloth",
+                  "lfm/fine-tuning/trl",
+                  "lfm/fine-tuning/liquid-finetune",
                   "lfm/fine-tuning/halo"
                 ],
                 "expanded": false
