@@ -157,6 +157,7 @@ active:
   - /leap/edge-sdk/overview
   - /lfm/fine-tuning
   - /lfm/fine-tuning/datasets
+  - /lfm/fine-tuning/frameworks
   - /lfm/fine-tuning/halo
   - /lfm/fine-tuning/leap-finetune
   - /lfm/fine-tuning/liquid-finetune

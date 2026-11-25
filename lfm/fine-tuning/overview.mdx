@@ -44,25 +44,3 @@ For distributed LFM MoE training with expert or tensor parallelism, use [Halo](/
 Train with the model's own chat template. Use `apply_chat_template` and keep training formatting character-for-character identical to production.
 
 For tool calling, train on the selected model's native format: LFM3 uses XML tool calls; LFM2 and LFM2.5 use their earlier formats. The [migration guide](/guides/migration-guide) explains the differences. Choose LoRA target modules from the selected architecture rather than copying names from another family.
-
-## Fine-tuning frameworks
-
-<CardGroup cols={2}>
-
-<Card title="Unsloth" icon="/images/lfm/fine-tuning/logos/unsloth.png" href="/lfm/fine-tuning/unsloth">
-  Faster, lower-memory LoRA training with ready-to-run Colab notebooks.
-</Card>
-
-<Card title="TRL" icon="/images/lfm/fine-tuning/logos/trl.png" href="/lfm/fine-tuning/trl">
-  Hugging Face's training library for SFT, DPO, and GRPO with LoRA.
-</Card>
-
-<Card title="Liquid Finetune" icon="/images/lfm/fine-tuning/logos/liquid-finetune.svg" href="/lfm/fine-tuning/liquid-finetune">
-  Liquid's open-source stack for SFT, DPO, and GRPO, from dataset validation to GGUF export.
-</Card>
-
-<Card title="Halo" icon="/images/lfm/fine-tuning/logos/halo.png" href="/lfm/fine-tuning/halo">
-  Distributed training for LFM mixture-of-experts models with expert and tensor parallelism.
-</Card>
-
-</CardGroup>
