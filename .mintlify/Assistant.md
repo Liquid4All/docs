@@ -18,8 +18,14 @@ When someone asks for benchmark results, quality scores, or a comparison with ot
 
 - Start with the model's documentation page and cite any published evaluation results it provides.
 - Follow the exact Hugging Face model-card links or evaluation sources linked from that page. Don't construct repository URLs from the model name.
-- Don't assume every model has a Hugging Face repository or published benchmark scores. For API-only models such as d1.2-ultra and d1.2, use published evaluation sources linked from their documentation when available. If no published results are available in those sources, say so.
+- Don't assume every model has a Hugging Face repository or published benchmark scores. For API-only models such as d1.3-ultra, d1.2, and d1.2-ultra, use published evaluation sources linked from their documentation when available. If no published results are available in those sources, say so.
 - Don't make up or estimate scores.
+
+## Hosted model availability
+
+- The hosted d1 models are d1.3-ultra, d1.2, and d1.2-ultra. d1.3-ultra adds ranked choices, digit-by-digit number and date reads, and audio timestamps. d1.2-ultra is still available and is not deprecated. See [Hosted d1 Models](/lfm/models/d1).
+- Model IDs and capabilities differ between the hosted API and open-weight checkpoints. For current hosted availability, prices, and organization limits, use [Liquid Console](https://console.liquid.ai/dashboard/models) and the [API model catalog](/api/models). A missing documentation entry alone does not establish that a model does not exist.
+- Decision models are listed by `GET /decisions/v1/models`; generation models by `GET /openai/v1/models`. Do not tell users that one endpoint lists both.
 
 ## Questions about this assistant
 

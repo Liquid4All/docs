@@ -34,10 +34,10 @@ Decision models are a new class of AI model purpose-built for structured decisio
 <div className="model-cards">
 <CardGroup cols={2}>
 
-<Card title="d1.2-ultra" href="/lfm/models/d1#models">
-  Hosted <Badge shape="pill" color="purple">Most capable</Badge>
+<Card title="d1.3-ultra" href="/lfm/models/d1#d1-3-ultra-features">
+  Hosted <Badge shape="pill" color="purple">Latest ultra</Badge>
 
-  Omnimodal decision model (text + images + audio) with typed answers, via the Liquid API.
+  Text, images, and audio with typed answers, ranked choices, digit-by-digit reads, and audio timestamps, via the Liquid API.
 </Card>
 
 <Card title="d1.2" href="/lfm/models/d1">
@@ -71,17 +71,18 @@ Decision models are a new class of AI model purpose-built for structured decisio
 
 | Model | Access | Inputs | Use it when |
 |---|---|---|---|
-| [d1.2-ultra](/lfm/models/d1#models) | Liquid API | Text, images, audio | You need the most capable decision model, for harder decisions. |
-| [d1.2](/lfm/models/d1) | Liquid API | Text, images, audio | You want a hosted model that is faster and less than half the price of d1.2-ultra. |
+| [d1.3-ultra](/lfm/models/d1#d1-3-ultra-features) | Liquid API | Text, images, audio | You want the latest ultra release, including ranked choices, digit-by-digit reads, and audio timestamps. |
+| [d1.2](/lfm/models/d1) | Liquid API | Text, images, audio | You want a lower-cost hosted model, at less than half the input price of the ultra models. |
+| [d1.2-ultra](/lfm/models/d1#models) | Liquid API | Text, images, audio | You want to keep an existing integration on the previous ultra release. It remains available and is not deprecated. |
 | [d1-2B](/lfm/models/d1-2b) | Open weights (1.9B) | Text, images, video | You want to run locally or on your own hardware. |
 | [d1-omni-2B](/lfm/models/d1-omni-2b) | Open weights (2.2B) | Text, images, video, audio | Your inputs include audio, such as calls, voice messages, or spoken questions. |
 | [d1-omni-600M](/lfm/models/d1-omni-600m) | Open weights (587M) | Text with images or audio | You need the smallest model, or audio input (up to 30 s of speech). |
 
 ## Pricing
 
-The hosted models are billed on input tokens only: $0.02 per million for d1.2 and $0.042 per million for d1.2-ultra. Output is free because decision models do not generate tokens. A request is billed its state, images, and audio once, and each question adds its own tokens (its instructions, options, and answer slots). See [Pricing](/lfm/models/d1#pricing) for how images and audio are counted.
+The hosted models are billed on input tokens only: $0.02 per million for d1.2 and $0.042 per million for either d1.3-ultra or d1.2-ultra. Output is free because decision models do not generate tokens. A request is billed its state, images, and audio once, and each question adds its own tokens (its instructions, options, and answer slots). See [Pricing](/lfm/models/d1#pricing) for how images and audio are counted.
 
-The models are available through the [Liquid Console](https://console.liquid.ai). See the [Liquid AI pricing page](https://www.liquid.ai/pricing) for current prices and available credits. `d1.1`, `d1-ultra`, and the earlier `d1` are [deprecated](/lfm/help/deprecations#deprecated-api-models).
+The models are available through [Liquid Console](https://console.liquid.ai/dashboard/models), which lists current prices, availability, and your organization's limits. `d1.1`, `d1-ultra`, and the earlier `d1` are [deprecated](/lfm/help/deprecations#deprecated-api-models).
 
 d1-2B, d1-omni-2B, and d1-omni-600M are open-weight models under the [LFM Open License](/lfm/help/model-license) and free to run on your own hardware.
 
@@ -106,7 +107,7 @@ Every question you ask a decision model uses one of three core types, or one of 
 
 ### Typed Answers
 
-[d1.2](/lfm/models/d1#typed-answers), [d1.2-ultra](/lfm/models/d1#typed-answers), [d1-2B](/lfm/models/d1-2b), and [d1-omni-2B](/lfm/models/d1-omni-2b) add typed answers on top of the three core types. Every question has a `type` and `instructions`, and every answer repeats its `type`. The table below uses the open-weight models' Python syntax (`True`, `None`). On the Liquid API, the same fields are JSON (`true`, `null`). See [Typed Answers](/lfm/models/d1#typed-answers) for API examples.
+[d1.3-ultra](/lfm/models/d1#typed-answers), [d1.2](/lfm/models/d1#typed-answers), [d1.2-ultra](/lfm/models/d1#typed-answers), [d1-2B](/lfm/models/d1-2b), and [d1-omni-2B](/lfm/models/d1-omni-2b) add typed answers on top of the three core types. Every question has a `type` and `instructions`, and every answer repeats its `type`. The table below uses the open-weight models' Python syntax (`True`, `None`). On the Liquid API, the same fields are JSON (`true`, `null`). See [Typed Answers](/lfm/models/d1#typed-answers) for API examples. The additional [ranked choices, digit-by-digit reads, and audio timestamps](/lfm/models/d1#d1-3-ultra-features) require the hosted `d1.3-ultra` model.
 
 | Type | Question fields | Answer fields |
 |---|---|---|
@@ -133,7 +134,7 @@ Calibrate any decision threshold on data from your own use.
 
 Decision models are a good fit when the answer is a structured decision: classification, categorization, routing (tickets, emails, requests), scoring, triage, content moderation, guardrails and safety checks, LLM-as-judge replacement, agent tool-call approval, and model routing or cascades.
 
-With image input, the same primitives support visual inspection, image classification, and decisions based on screenshots. With audio (d1.2, d1.2-ultra, d1-omni-2B, and d1-omni-600M), they support call routing, voice-command routing, and spoken-intent detection. With typed answers, they also read values from documents, find personal data to redact, and locate objects in pictures.
+With image input, the same primitives support visual inspection, image classification, and decisions based on screenshots. With audio (d1.3-ultra, d1.2, d1.2-ultra, d1-omni-2B, and d1-omni-600M), they support call routing, voice-command routing, and spoken-intent detection. With typed answers, they also read values from documents, find personal data to redact, and locate objects in pictures.
 
 Use a language model instead for free-form text generation, creative writing, multi-turn conversation, complex multi-step reasoning, open-ended Q&A, summarization, and code generation.
 

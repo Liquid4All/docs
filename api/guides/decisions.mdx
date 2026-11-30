@@ -100,10 +100,21 @@ Use the TypeSafe SDKs for Noul, Choice, and Score questions. They can't read the
 
 | Model | Input | Use it for |
 | ----- | ----- | ---------- |
-| `d1.2-ultra` | Text, images, audio | Harder decisions. |
+| `d1.3-ultra` | Text, images, audio | Latest ultra release, including ranked choices, digit-by-digit reads, and audio timestamps. |
+| `d1.2-ultra` | Text, images, audio | Previous ultra release, still available. |
 | `d1.2` | Text, images, audio | The default decision model. |
 
-Both are billed on input tokens only, and output is free. A request is billed its state, images, and audio once, and each question adds its own tokens (its instructions, options, and answer slots). Requests may be up to 4.5 MB and 128 questions, and validation errors return `422`. `d1.1`, `d1-ultra`, and `d1` are [deprecated](/lfm/help/deprecations#deprecated-api-models).
+All three are billed on input tokens only, and output is free. A request is billed its state, images, and audio once, and each question adds its own tokens (its instructions, options, and answer slots). Requests may be up to 4.5 MB and 128 questions, and validation errors return `422`. `d1.1`, `d1-ultra`, and `d1` are [deprecated](/lfm/help/deprecations#deprecated-api-models); `d1.2-ultra` is not.
+
+### d1.3-ultra features
+
+Use `model: "d1.3-ultra"` over HTTP for these additional capabilities:
+
+- **Ranked choices:** `"order": true` on a single-answer `choice` adds an `order` array, optionally limited by `top`.
+- **Digit-by-digit reads:** `"parts": true` on `number` or `date` reads a value from an image or audio without needing a matching span in the text state.
+- **Audio timestamps:** `time` locates one passage and `times` locates several, in seconds within the request's one audio clip.
+
+See [d1.3-ultra Features](/lfm/models/d1#d1-3-ultra-features) for complete requests and response fields. These features are not supported by `d1.2` or `d1.2-ultra`, or by the TypeSafe SDK examples above.
 
 ## Learn more
 
