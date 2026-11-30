@@ -57,34 +57,40 @@ On Liquid AI's internal evaluation suite, Antidoom reduced doom loops from 12.19
 
 This guide trains a base model to stop looping. It detects doom loops in the model's own generations, builds single-token preference pairs from them, and trains the model with FTPO, using [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning). It compares the doom-loop rate before and after training. The base model hasn't been through Antidoom training, so it still loops.
 
-Run the steps in order in the [Colab notebook](https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/antidoom_with_trl.ipynb) or your own environment.
-
 ### Preparation
-
-<Note>
-  **Hardware**: you need a GPU. In Colab, select one in **Runtime** > **Change runtime type**. Training on the precomputed dataset takes about 40 minutes on an A100. You also need a Hugging Face account to download the model and datasets. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
-</Note>
 
 Install the libraries, pinned to the versions this guide was tested with:
 
 ```python
-!pip install -qqq --progress-bar off \
+%pip install -qqq --progress-bar off \
     "torch==2.14.1" "torchao==0.18.0" "trl==1.16.0" \
     "transformers==5.24.1" "peft==0.21.2" "accelerate==1.15.0" \
-    "datasets==5.1.0" "huggingface-hub==2.3.0" "matplotlib==3.11.2"
+    "datasets==5.1.0" "huggingface-hub==2.3.0"
 ```
-
-Check the installed versions:
 
 ```python
 import torch
 import transformers
 import trl
+import peft
 
 print(f"PyTorch version: {torch.__version__}")
 print(f"Transformers version: {transformers.__version__}")
 print(f"TRL version: {trl.__version__}")
+print(f"PEFT version: {peft.__version__}")
+
+# The model is released in bfloat16. GPUs without bfloat16 support,
+# like the T4, load it in float16 instead: the conversion is exact
+# for almost every weight, and the LoRA adapters train in float32
+# either way.
+use_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+dtype = torch.bfloat16 if use_bf16 else torch.float16
+print(f"Precision: {dtype}")
 ```
+
+<Note>
+  **Hardware**: you need a GPU. In Colab, select one in **Runtime** > **Change runtime type**. Training on the precomputed dataset takes about 40 minutes on an A100. You also need a Hugging Face account to download the model and datasets. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
+</Note>
 
 ### Step 1: Load the model
 
@@ -92,8 +98,8 @@ Load the model and its tokenizer.
 
 ```python
 from transformers import (
-    AutoTokenizer,
     AutoModelForCausalLM,
+    AutoTokenizer,
     BitsAndBytesConfig,
 )
 
@@ -102,8 +108,8 @@ model_id = "LiquidAI/LFM2.5-1.2B-Base"
 tokenizer = AutoTokenizer.from_pretrained(model_id)
 model = AutoModelForCausalLM.from_pretrained(
     model_id,
+    dtype=dtype,
     device_map="auto",
-    dtype="auto",
     # QLoRA: load the frozen weights in 4-bit (needs bitsandbytes)
     # quantization_config=BitsAndBytesConfig(load_in_4bit=True),
 )
@@ -233,9 +239,8 @@ Each FTPO example holds the prompt and the generation up to the loop (`prompt_id
 # Option A: Load precomputed FTPO data (recommended)
 from datasets import load_dataset
 
-dataset_ftpo = load_dataset(
-    "LiquidAI/antidoom-mix-v1.0-LFM2.5-1.2B-Base", split="train"
-)
+dataset_id = "LiquidAI/antidoom-mix-v1.0-LFM2.5-1.2B-Base"
+dataset_ftpo = load_dataset(dataset_id, split="train")
 ```
 
 To use Option B instead, uncomment its code and skip the Option A cell. It samples at a very low temperature on purpose, because near-greedy sampling makes the model loop. For an early checkpoint of a larger model, the blog post reports about an hour of data generation on 8 MI325 GPUs.
@@ -722,7 +727,7 @@ lora_model.print_trainable_parameters()
 
 To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning).
 
-Then launch the FTPO run. Because each example trains only a single token position, the gradients are less noisy, so FTPO uses a larger effective batch (4 × 4 gradient accumulation) and larger steps. These values also come from the [Antidoom default config](https://github.com/Liquid4All/antidoom/blob/main/configs/default.yaml). Change `DPOConfig` to try other configurations.
+Then configure `DPOConfig` and create the `FTPOTrainer`. Because each example trains only a single token position, the gradients are less noisy, so FTPO uses a larger effective batch (4 × 4 gradient accumulation) and larger steps. These values also come from the [Antidoom default config](https://github.com/Liquid4All/antidoom/blob/main/configs/default.yaml).
 
 ```python
 from trl import DPOConfig
@@ -739,8 +744,10 @@ ftpo_config = DPOConfig(
     logging_steps=1,
     eval_strategy="steps",
     eval_steps=25,
-    save_strategy="epoch",
-    bf16=torch.cuda.is_available() and torch.cuda.is_bf16_supported(),
+    save_strategy="no",
+    bf16=use_bf16,
+    # Float16 mixed precision with loss scaling, without bfloat16
+    fp16=not use_bf16,
     report_to="none",
     remove_unused_columns=False,
 )
@@ -753,54 +760,19 @@ ftpo_trainer = FTPOTrainer(
     processing_class=tokenizer,
     ftpo_max_length=max_seq_length,
 )
+```
 
+Then launch training:
+
+```python
 ftpo_trainer.train()
-ftpo_trainer.save_model()
-print(f"FTPO adapter saved to: {ftpo_config.output_dir}")
+peak_memory = torch.cuda.max_memory_reserved() / 1e9
+print(f"Peak GPU memory: {peak_memory:.1f} GB")
 ```
 
 The trainer logs FTPO metrics at every step (`logging_steps=1`). The most useful one is `chosen_win`: for each example, the share of chosen tokens that the model now ranks above the looping token, averaged over the batch. It rises as training pushes probability away from the looping tokens. The blog post recommends stopping at a `chosen_win` of around 0.35, which typically reduced doom-loop rates from 20–30% to 1–2%; training much further tends to degrade the model. `pref_loss` is the preference part of the loss, and `mse_elem` tracks how far the other logits drift from the reference model.
 
-Plot the training and evaluation loss:
-
-```python
-import matplotlib.pyplot as plt
-
-log = ftpo_trainer.state.log_history
-
-train_steps = [e["step"] for e in log if "loss" in e]
-train_loss = [e["loss"] for e in log if "loss" in e]
-eval_steps = [e["step"] for e in log if "eval_loss" in e]
-eval_loss = [e["eval_loss"] for e in log if "eval_loss" in e]
-
-fig, ax = plt.subplots(figsize=(6, 4))
-
-ax.plot(
-    train_steps,
-    train_loss,
-    label="Train loss",
-    marker="o",
-    markersize=3,
-)
-if eval_loss:
-    ax.plot(
-        eval_steps,
-        eval_loss,
-        label="Eval loss",
-        marker="s",
-        markersize=3,
-    )
-ax.set_xlabel("Step")
-ax.set_ylabel("Loss")
-ax.set_title("FTPO Loss")
-ax.legend()
-ax.grid(True, alpha=0.3)
-
-plt.tight_layout()
-plt.show()
-```
-
-### Step 5: Evaluate the model
+### Step 5: Evaluate the fine-tuned model
 
 Generate answers for a few evaluation prompts with greedy decoding, and compare the base model (LoRA disabled) with the FTPO-trained model (LoRA enabled). The base model should loop on most prompts, while the trained model should break out of the loops. The comparison uses three prompts to keep it fast; raise `NUM_EVAL` for a more reliable doom-loop rate.
 
@@ -889,11 +861,13 @@ display(Markdown(table))
 
 ### Step 6: Save and merge the model
 
-The training cell already saved the LoRA adapter to `output_dir`. Merge it into the base weights to get a regular model checkpoint, which you can [export](/lfm/fine-tuning/after-training/export-and-deploy) to GGUF, MLX, or ONNX for deployment.
+Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one, and you can [export it](/lfm/fine-tuning/overview#step-4-export-and-deploy) to GGUF, MLX, or ONNX for deployment.
 
-You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. GGUF, MLX, and ONNX expect a single set of weights, so merge for those. See [Keep the adapter or merge it](/lfm/fine-tuning/after-training/export-and-deploy#keep-the-adapter-or-merge-it).
+You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. GGUF, MLX, and ONNX expect a single set of weights, so merge for those. Always merge into the base model in 16-bit, even if you trained with QLoRA: merging into 4-bit weights loses precision.
 
 ```python
+ftpo_trainer.save_model("./antidoom-model-lora")
+
 output_dir = "./antidoom-model-merged"
 merged_model = lora_model.merge_and_unload()
 merged_model.save_pretrained(output_dir)
@@ -905,7 +879,7 @@ print(f"Merged model saved to: {output_dir}")
 # tokenizer.push_to_hub("your-username/antidoom-model")
 ```
 
-To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [export and deploy it](/lfm/fine-tuning/after-training/export-and-deploy) with llama.cpp, MLX, or vLLM.
+To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [deploy it](/deployment/overview) with llama.cpp, MLX, or vLLM.
 
 ## References
 
@@ -921,19 +895,19 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
 
 <CardGroup cols={2}>
 
-<Card title="Supervised fine-tuning" icon="graduation-cap" iconType="light" href="/lfm/fine-tuning/techniques/sft">
+<Card title="Supervised fine-tuning (SFT)" icon="graduation-cap" iconType="light" href="/lfm/fine-tuning/techniques/sft">
   Teach a task and output format from examples.
 </Card>
 
-<Card title="Preference optimization" icon="scale-balanced" iconType="light" href="/lfm/fine-tuning/techniques/dpo">
+<Card title="Preference tuning" icon="scale-balanced" iconType="light" href="/lfm/fine-tuning/techniques/dpo">
   Refine the answers with chosen and rejected pairs.
 </Card>
 
-<Card title="Reinforcement learning (RLVR)" icon="check-double" iconType="light" href="/lfm/fine-tuning/techniques/grpo">
+<Card title="Verifiable rewards (RLVR)" icon="check-double" iconType="light" href="/lfm/fine-tuning/techniques/grpo">
   Refine the answers with rewards you can check in code.
 </Card>
 
-<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/after-training/export-and-deploy">
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/deployment/overview">
   Convert the merged model to GGUF, MLX, or ONNX.
 </Card>
 
