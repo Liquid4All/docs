@@ -25,13 +25,13 @@ Pick the hosted model with the `model` field.
 
 | Model | Inputs | Input price (per 1M tokens) | Input limit per question | Description |
 | ----- | ----- | ----- | ----- | ----- |
-| `d1.3-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Most capable decision model, for harder decisions. Adds the [d1.3-ultra features](#d1-3-ultra-features). |
+| `d1.3-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Most capable decision model, for harder decisions. |
 | `d1.2-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Previous ultra model. |
 | `d1.2` | Text, images, audio | $0.02 | 65,536 tokens | Default hosted decision model. Faster than the ultra models, at less than half the price. |
 
 The input limit counts a question with the state, images, and audio. Each question is also limited to 250,000 bytes of text, which text in Chinese, Japanese, or Korean can reach before the token limit.
 
-Most examples below use `d1.2`. Use `d1.3-ultra` for harder decisions.
+Most examples below use `d1.2`.
 
 <Note>
 `d1.1`, `d1-ultra`, and the earlier `d1` are deprecated. They still answer Noul, Choice, and Score questions, but not the new tasks or audio. To migrate, change `model` to `d1.2` (from `d1` or `d1.1`) or `d1.3-ultra` (from `d1-ultra`). The request and response format is unchanged for Noul, Choice, and Score questions. See [Deprecations](/lfm/help/deprecations#deprecated-api-models).
@@ -972,7 +972,7 @@ response = requests.post(
 
 ### Typed Answer Tips
 
-- **Read from text:** span-based reads and `spans` point into the text state. Send the document's text (from a PDF's text layer or OCR) as the state. To read a number or date directly from an image or audio, use d1.3-ultra with [`"parts": true`](#read-numbers-and-dates-from-images-and-audio).
+- **Read from text:** reads and `spans` point into the state's text, so a value shown only in an image or clip is not found. Send the document's text (from a PDF's text layer or OCR) as the state, or read numbers and dates with d1.3-ultra's [`"parts": true`](#read-numbers-and-dates-from-images-and-audio).
 - **Positions:** `span` counts Unicode code points of the state, end excluded.
 - **JSON states:** when `state` is a JSON object (not a string), positions count the state as rendered with 2-space indentation, and each value read also has a `path`, the [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) of the string it lies in, such as `/customer/phone`.
 - **Ask spans on their own:** a `spans` question asked in the same request as other question types can return fewer passages. Send it in its own request for the best recall.
@@ -980,7 +980,7 @@ response = requests.post(
 
 ## d1.3-ultra Features
 
-`d1.3-ultra` answers three more kinds of question. Other models return `422` on them, and the TypeSafe SDKs don't send them, so call the API over HTTP.
+`d1.3-ultra` answers three more kinds of question. Other models return `422` on them, and the TypeSafe SDKs can't read them, so call the API over HTTP.
 
 ### Rank Options
 
@@ -1080,12 +1080,9 @@ response = requests.post(
 
 ### Find Moments in Audio
 
-A `time` question finds one passage in the request's audio clip, and a `times` question finds every one. Both need exactly one clip.
+A `time` question finds one moment in the request's audio clip, and a `times` question finds every one. Both need exactly one clip.
 
 ```python
-import base64
-from pathlib import Path
-
 clip = base64.b64encode(Path("call.wav").read_bytes()).decode("ascii")
 
 response = requests.post(
@@ -1123,7 +1120,7 @@ response = requests.post(
 }
 ```
 
-`start` and `end` are seconds from the start of the clip. `times` reads up to `max` passages (16 by default, at most 64), like [`spans`](#find-every-passage). A `time` answer has `start`, `end`, and `found`, and its times are `null` when `found` is under 0.5.
+`start` and `end` are seconds from the start of the clip. `times` reads up to `max` moments (16 by default, at most 64), like [`spans`](#find-every-passage). A `time` answer has `start`, `end`, and `found`, and its times are `null` when `found` is under 0.5.
 
 ## Image Inputs
 

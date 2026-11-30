@@ -99,13 +99,13 @@ curl https://api.liquid.ai/decisions/v1/systemone \
 
 Only `d1.3-ultra` answers the last three ([examples](/lfm/models/d1#d1-3-ultra-features)). Other models return `422`.
 
-Use the TypeSafe SDKs for Noul, Choice, and Score questions. They can't read the other answer types yet, so send typed questions, images, and audio over HTTP: see [Typed Answers](/lfm/models/d1#typed-answers).
+Use the TypeSafe SDKs for Noul, Choice (without `multiple` or `order`), and Score questions. They can't read the other answer types yet, so send typed questions, images, and audio over HTTP: see [Typed Answers](/lfm/models/d1#typed-answers).
 
 ## Models
 
 | Model | Input | Use it for |
 | ----- | ----- | ---------- |
-| `d1.3-ultra` | Text, images, audio | Harder decisions, and the last three question types above. |
+| `d1.3-ultra` | Text, images, audio | Harder decisions. |
 | `d1.2-ultra` | Text, images, audio | Previous ultra model. |
 | `d1.2` | Text, images, audio | The default decision model. |
 
@@ -115,7 +115,7 @@ All three are billed on input tokens only, and output is free. A request is bill
 
 <CardGroup cols={2}>
 
-<Card title="d1" icon="scale-balanced" iconType="light" href="/lfm/models/d1">
+<Card title="Hosted d1 Models" icon="scale-balanced" iconType="light" href="/lfm/models/d1">
   Every question type in depth, typed answers, image and audio inputs, and pricing.
 </Card>
 
