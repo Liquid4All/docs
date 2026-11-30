@@ -154,66 +154,63 @@
           {
             "group": "Fine-tune",
             "pages": [
+              "lfm/fine-tuning/overview",
+              "lfm/fine-tuning/datasets",
+              "lfm/fine-tuning/techniques/cpt",
+              "lfm/fine-tuning/techniques/sft",
+              "lfm/fine-tuning/techniques/antidoom",
+              "lfm/fine-tuning/techniques/dpo",
+              "lfm/fine-tuning/techniques/grpo",
               {
-                "group": "Get started",
-                "icon": {"name": "flag", "style": "light"},
-                "root": "lfm/fine-tuning/overview",
-                "expanded": true,
+                "group": "Train",
+                "icon": {"name": "cubes", "style": "light"},
+                "expanded": false,
                 "pages": [
-                  "lfm/fine-tuning/choose-a-method",
-                  "lfm/fine-tuning/datasets",
-                  "lfm/fine-tuning/hardware"
+                  {
+                    "group": "Vision models",
+                    "expanded": false,
+                    "pages": [
+                      "lfm/fine-tuning/notebooks/vision-sft",
+                      "lfm/fine-tuning/notebooks/vision-rlvr"
+                    ]
+                  },
+                  {
+                    "group": "Audio models",
+                    "expanded": false,
+                    "pages": [
+                      "lfm/fine-tuning/notebooks/audio-voice-commands",
+                      "lfm/fine-tuning/notebooks/audio-new-voice"
+                    ]
+                  },
+                  {
+                    "group": "Omni models",
+                    "expanded": false,
+                    "pages": [
+                      "lfm/fine-tuning/notebooks/omni-voice-commands",
+                      "lfm/fine-tuning/notebooks/omni-image-qa"
+                    ]
+                  },
+                  {
+                    "group": "Decision models",
+                    "expanded": false,
+                    "pages": [
+                      "lfm/fine-tuning/notebooks/decision-sft"
+                    ]
+                  }
                 ]
               },
-              {
-                "group": "Techniques",
-                "icon": {"name": "flask", "style": "light"},
-                "root": "lfm/fine-tuning/techniques",
-                "pages": [
-                  "lfm/fine-tuning/techniques/cpt",
-                  "lfm/fine-tuning/techniques/sft",
-                  "lfm/fine-tuning/techniques/dpo",
-                  "lfm/fine-tuning/techniques/grpo"
-                ],
-                "expanded": false
-              },
-              {
-                "group": "Model types",
-                "icon": {"name": "cubes", "style": "light"},
-                "root": "lfm/fine-tuning/model-types",
-                "pages": [
-                  "lfm/fine-tuning/model-types/text",
-                  "lfm/fine-tuning/model-types/vision",
-                  "lfm/fine-tuning/model-types/audio",
-                  "lfm/fine-tuning/model-types/omni",
-                  "lfm/fine-tuning/model-types/decision-models",
-                  "lfm/fine-tuning/model-types/embeddings",
-                  "lfm/fine-tuning/model-types/moe"
-                ],
-                "expanded": false
-              },
-              {
-                "group": "After training",
-                "icon": {"name": "rocket", "style": "light"},
-                "root": "lfm/fine-tuning/after-training",
-                "pages": [
-                  "lfm/fine-tuning/after-training/evaluate",
-                  "lfm/fine-tuning/after-training/export-and-deploy",
-                  "lfm/fine-tuning/after-training/troubleshooting"
-                ],
-                "expanded": false
-              },
+              "lfm/fine-tuning/after-training/export-and-deploy",
               {
                 "group": "Fine-tuning frameworks",
                 "icon": {"name": "sliders", "style": "light"},
                 "root": "lfm/fine-tuning/frameworks",
+                "expanded": false,
                 "pages": [
                   "lfm/fine-tuning/unsloth",
                   "lfm/fine-tuning/trl",
                   "lfm/fine-tuning/liquid-finetune",
                   "lfm/fine-tuning/halo"
-                ],
-                "expanded": false
+                ]
               }
             ]
           }
