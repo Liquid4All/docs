@@ -1433,6 +1433,18 @@ pre code,
   margin: 0 !important;
 }
 
+/* colab-button.js moves the badge into the page header, left of "Copy page" */
+body:has(.colab-link-header) .colab-link:not(.colab-link-header) {
+  display: none !important;
+}
+
+.colab-link.colab-link-header {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin: 0 8px 0 0 !important;
+}
+
 /* Tab styling - accent underline for selected tabs */
 /* The inner div uses text-primary with border-current, so we override the color */
 [role="tab"][aria-selected="true"] > div {
