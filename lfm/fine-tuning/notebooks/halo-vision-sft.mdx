@@ -27,7 +27,7 @@ The evaluation matches boxes by class at an intersection over union (IoU) thresh
 This notebook does not run in Google Colab. Use a compatible GPU machine from your cloud provider or your own cluster. 
 The validated B300 run completed 150 optimizer steps in 482 seconds. Other GPUs can take longer.
 
-## Recipe at a Glance
+## Recipe at a glance
 
 This recipe uses a LoRA adapter on a single GPU.
 
@@ -41,7 +41,7 @@ This recipe uses a LoRA adapter on a single GPU.
 | Training steps | 150 |
 | Output | LoRA adapter |
 
-## Installation & Setup
+## Installation and setup
 
 This notebook uses the public Halo image that matches the detected GPU. Define these host paths before you start the container:
 
@@ -96,7 +96,7 @@ This single-GPU run does not use DeepEP, so it does not need `CUDA_DEVICE_MAX_CO
 
 Open the URL printed by Jupyter. Then open this notebook.
 
-## Check the Runtime
+## Check the runtime
 
 This cell sets the run paths, confirms that CUDA is available, and creates the data directory. It stops if no GPU is visible.
 
@@ -118,7 +118,7 @@ DATA_ROOT.mkdir(parents=True, exist_ok=True)
 print(torch.cuda.get_device_name())
 ```
 
-## Data Prep
+## Data prep
 
 The [CPPE-5](https://huggingface.co/datasets/rishitdagli/cppe-5) source has one training split with images and bounding-box annotations. This section creates a repeatable 850-image training split and 150-image test split. It converts each training row into a user prompt, an image, and the expected JSON response. The model returns each class and its normalized bounding box.
 
@@ -145,7 +145,9 @@ def training_messages(row):
     width, height = row["width"], row["height"]
     answer = []
     for category, box in zip(
-        row["objects"]["category"], row["objects"]["bbox"], strict=True
+        row["objects"]["category"],
+        row["objects"]["bbox"],
+        strict=True,
     ):
         x, y, box_width, box_height = box
         answer.append(
@@ -193,7 +195,7 @@ formatted.save_to_disk(DATASET_PATH)
 print({"train": 850, "test": 150, "seed": SEED})
 ```
 
-## Define the Evaluation
+## Define the evaluation
 
 The evaluation uses greedy generation on 30 test images. It matches predicted boxes to reference boxes from the same class.
 
@@ -228,14 +230,17 @@ def parse_boxes(text):
 
     boxes = empty_boxes()
     for item in items:
-        if not isinstance(item, dict) or not isinstance(item.get("bbox"), list):
+        if not isinstance(item, dict):
+            continue
+        if not isinstance(item.get("bbox"), list):
             continue
         box = item["bbox"]
         if len(box) != 4 or not all(
             isinstance(value, (int, float)) for value in box
         ):
             continue
-        label = str(item.get("label", "")).strip().casefold().replace("_", " ")
+        label = str(item.get("label", "")).strip().casefold()
+        label = label.replace("_", " ")
         if label not in boxes:
             continue
         x1, y1, x2, y2 = (float(value) for value in box)
@@ -256,7 +261,9 @@ def ground_truth(row):
     width, height = row["width"], row["height"]
     boxes = empty_boxes()
     for category, box in zip(
-        row["objects"]["category"], row["objects"]["bbox"], strict=True
+        row["objects"]["category"],
+        row["objects"]["bbox"],
+        strict=True,
     ):
         x, y, box_width, box_height = box
         boxes[CLASS_NAMES[category]].append(
@@ -288,11 +295,16 @@ def match_boxes(predicted, expected):
     for prediction in predicted:
         if not unmatched:
             break
-        best = max(unmatched, key=lambda index: box_iou(prediction, expected[index]))
+        best = max(
+            unmatched,
+            key=lambda index: box_iou(prediction, expected[index]),
+        )
         if box_iou(prediction, expected[best]) >= IOU_THRESHOLD:
             unmatched.remove(best)
             true_positives += 1
-    return true_positives, len(predicted) - true_positives, len(unmatched)
+    false_positives = len(predicted) - true_positives
+    false_negatives = len(unmatched)
+    return true_positives, false_positives, false_negatives
 
 
 def resolve_adapter(path):
@@ -303,15 +315,20 @@ def resolve_adapter(path):
         raise FileNotFoundError(f"No adapter found under {path}")
     return max(
         checkpoints,
-        key=lambda item: int(item.parent.name.removeprefix("checkpoint-")),
+        key=lambda item: int(
+            item.parent.name.removeprefix("checkpoint-")
+        ),
     ).parent
 
 
 def evaluate(output_path, adapter_path=None):
     dataset = load_dataset(DATASET_ID, split="train")
-    dataset = dataset.train_test_split(test_size=0.15, seed=SEED)["test"]
+    splits = dataset.train_test_split(test_size=0.15, seed=SEED)
+    dataset = splits["test"]
     dataset = dataset.select(range(EVALUATION_IMAGES))
-    processor = AutoProcessor.from_pretrained(MODEL_ID, trust_remote_code=True)
+    processor = AutoProcessor.from_pretrained(
+        MODEL_ID, trust_remote_code=True
+    )
     model = AutoModelForImageTextToText.from_pretrained(
         MODEL_ID,
         dtype=torch.bfloat16,
@@ -347,9 +364,15 @@ def evaluate(output_path, adapter_path=None):
         ).to("cuda")
         with torch.inference_mode():
             generated = model.generate(
-                **inputs, max_new_tokens=512, do_sample=False, use_cache=True
+                **inputs,
+                max_new_tokens=512,
+                do_sample=False,
+                # Repetition penalty recommended in the model card
+                repetition_penalty=1.0,
+                use_cache=True,
             )
-        new_tokens = generated[:, inputs["input_ids"].shape[1] :]
+        prompt_length = inputs["input_ids"].shape[1]
+        new_tokens = generated[:, prompt_length:]
         raw_prediction = processor.batch_decode(
             new_tokens, skip_special_tokens=True
         )[0]
@@ -358,13 +381,15 @@ def evaluate(output_path, adapter_path=None):
 
         image_totals = defaultdict(int)
         for label in CLASS_NAMES:
-            tp, fp, fn = match_boxes(predicted[label], expected[label])
-            totals["tp"] += tp
-            totals["fp"] += fp
-            totals["fn"] += fn
-            image_totals["tp"] += tp
-            image_totals["fp"] += fp
-            image_totals["fn"] += fn
+            true_positives, false_positives, false_negatives = (
+                match_boxes(predicted[label], expected[label])
+            )
+            totals["tp"] += true_positives
+            totals["fp"] += false_positives
+            totals["fn"] += false_negatives
+            image_totals["tp"] += true_positives
+            image_totals["fp"] += false_positives
+            image_totals["fn"] += false_negatives
         records.append(
             {
                 "image": image_index,
@@ -401,7 +426,7 @@ def evaluate(output_path, adapter_path=None):
     return result
 ```
 
-## Measure the Base Model
+## Measure the base model
 
 ```python
 baseline = evaluate(BASELINE_PATH)
@@ -414,7 +439,7 @@ print(
 )
 ```
 
-## Create the Training Configuration
+## Create the training configuration
 
 The LoRA target list covers attention, feed-forward, vision-tower, and projector linear layers. Halo updates only the adapter weights and trains only assistant response tokens. The local dataset already contains the fixed train and test splits, so `test_size` remains null.
 
@@ -501,7 +526,7 @@ remove_unused_columns: false
 print(CONFIG_PATH.read_text())
 ```
 
-## Check the Launch Command
+## Check the launch command
 
 The dry run prints the one-process command without loading the model.
 
@@ -509,7 +534,7 @@ The dry run prints the one-process command without loading the model.
 !halo launch sft {CONFIG_PATH} --dry-run
 ```
 
-## Launch Training
+## Launch training
 
 Halo uses one process for this LoRA run.
 
@@ -523,7 +548,7 @@ halo launch sft /mnt/lfm25-cppe5/lfm25-vl-3b-cppe5.yaml -- --max_steps=20 --save
 !halo launch sft {CONFIG_PATH}
 ```
 
-## Measure the Fine-Tuned Model
+## Measure the fine-tuned model
 
 ```python
 tuned = evaluate(TUNED_PATH, ADAPTER_PATH)
@@ -558,7 +583,7 @@ display(preview_dataset[preview["image"]]["image"])
 print(preview["raw_prediction"])
 ```
 
-## Validated Result
+## Validated result
 
 The run trained 33.3 million parameters, or 1.06% of the model. It used one NVIDIA B300 GPU.
 

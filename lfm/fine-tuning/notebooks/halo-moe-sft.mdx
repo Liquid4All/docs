@@ -26,7 +26,7 @@ This two-way expert-parallel recipe distributes the model's 32 routed experts ac
 
 This notebook does not run in Google Colab. Use a compatible two-GPU machine from your cloud provider or your own cluster. Allow several hours for a full UltraChat epoch on two B300 GPUs. This is a planning estimate, not a benchmark. For scale, Halo reports 31,262 tokens per second per GPU for LFM2.5-8B-A1B at sequence 8,192 on one B300. After the first 20 steps, use the logged step time and total step count to refine the estimate.
 
-## Recipe at a Glance
+## Recipe at a glance
 
 This recipe uses full-parameter BF16 training with two-way expert parallelism.
 
@@ -41,7 +41,7 @@ This recipe uses full-parameter BF16 training with two-way expert parallelism.
 
 Do not enable context parallelism. LFM2 short-convolution layers operate across the sequence axis.
 
-## Installation & Setup
+## Installation and setup
 
 This notebook uses the public Halo image that matches the detected GPUs. Define these host paths before you start the container:
 
@@ -97,7 +97,7 @@ The `HALO_DIR` clone is for source reference and is not mounted over that packag
 
 Open the URL printed by Jupyter. Then open this notebook.
 
-## Check the Runtime
+## Check the runtime
 
 This cell sets the run paths, confirms that two GPUs are visible, and creates the checkpoint directory. It stops if a different number of GPUs is visible.
 
@@ -123,11 +123,11 @@ RUN_ROOT.mkdir(parents=True, exist_ok=True)
 print(gpu_names)
 ```
 
-## Data Prep
+## Data prep
 
 The [UltraChat 200K](https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k) `train_sft` split already stores each conversation in a `messages` column. Halo downloads the split and applies the model's chat template. No separate conversion step is necessary. The configuration reserves 1% of the split for evaluation.
 
-## Create the Training Configuration
+## Create the training configuration
 
 This configuration follows Halo's LFM2 MoE recipe. The MoE settings have these purposes:
 
@@ -211,7 +211,7 @@ remove_unused_columns: false
 print(CONFIG_PATH.read_text())
 ```
 
-## Check the Launch Command
+## Check the launch command
 
 The dry run prints the two-process command without loading the model.
 
@@ -219,7 +219,7 @@ The dry run prints the two-process command without loading the model.
 !halo launch sft {CONFIG_PATH} -n 2 --dry-run
 ```
 
-## Launch Training
+## Launch training
 
 This cell starts the full UltraChat run on both visible GPUs.
 
@@ -276,7 +276,11 @@ inputs = tokenizer.apply_chat_template(
 output = model.generate(
     **inputs,
     max_new_tokens=256,
-    do_sample=False,
+    # Sampling settings recommended in the model card
+    do_sample=True,
+    temperature=0.2,
+    top_k=80,
+    repetition_penalty=1.05,
 )
 reply = tokenizer.decode(
     output[0, inputs["input_ids"].shape[-1] :],

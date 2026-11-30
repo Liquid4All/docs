@@ -14,19 +14,20 @@ description: "Continue pre-training an LFM on raw text for text completion with 
 Fine-tuning requires a GPU. If you don't have one locally, you can run this notebook for free on [Google Colab](https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/cpt_text_completion_with_unsloth.ipynb) using a free NVIDIA T4 GPU instance.
 
 
-### What's in this notebook?
+## What's in this notebook
 
-In this notebook you will learn how to use Continued Pre-training (CPT) with Unsloth to adapt a language model for text completion and generation tasks.
-We will use the [LFM2.5-1.2B-Base](https://docs.liquid.ai/docs/models/lfm25-1.2b-base) model and perform continued pre-training on the Tiny Stories dataset. This approach teaches the model domain-specific knowledge, writing styles, and creative text generation patterns. It's ideal for tasks like novel writing, creative content generation, or adapting models to specific narrative styles.
+This notebook shows how to use continued pre-training (CPT) with Unsloth to adapt a language model for text completion and generation tasks.
+It continues the pre-training of [LFM2.5-1.2B-Base](https://docs.liquid.ai/docs/models/lfm25-1.2b-base) on the Tiny Stories dataset. This approach teaches the model domain-specific knowledge, writing styles, and creative text generation patterns. It's ideal for tasks like novel writing, creative content generation, or adapting models to specific narrative styles.
 
-We will cover
+It covers:
+
 - Environment setup
 - Data preparation for text completion
 - Continued pre-training on raw text data
 - Local inference with your new model
 - Model saving and exporting it into the format you need for **deployment**.
 
-### Deployment options
+## Deployment options
 
 LFM2.5 models are small and efficient, enabling deployment across a wide range of platforms:
 
@@ -77,13 +78,9 @@ LFM2.5 models are small and efficient, enabling deployment across a wide range o
   </tr>
 </table>
 
-### Need help building with our models and tools?
-Join the Liquid AI Discord Community and ask.
+For help building with LFMs, join the Liquid AI Discord community.
 
-
-And now, let the fine tune begin!
-
-### Installation
+## Installation
 
 ```python
 %%capture
@@ -101,17 +98,16 @@ else:
 !pip install --no-deps trl==0.22.2
 ```
 
-### Unsloth
+## Load the model
 
-#### Text Completion / Raw Text Training
-This is a community notebook collaboration with [Mithex].
+This is a community notebook collaboration with Mithex.
 
-We train on `Tiny Stories` (link [here](https://huggingface.co/datasets/roneneldan/TinyStories)) which is a collection of small stories. For example:
+The model trains on [Tiny Stories](https://huggingface.co/datasets/roneneldan/TinyStories), a collection of short stories. For example:
 ```
 Once upon a time, there was a little car named Beep. Beep loved to go fast and play in the sun.
 Beep was a healthy car because he always had good fuel....
 ```
-Instead of `Alpaca`'s Question Answer format, one only needs 1 column - the `"text"` column. This means you can finetune on any dataset and let your model act as a text completion model, like for novel writing.
+Instead of Alpaca's question-answer format, the dataset needs only one column, `"text"`. This means you can fine-tune on any dataset and let your model act as a text completion model, for example for novel writing.
 
 ```python
 %env UNSLOTH_RETURN_LOGITS=1 # Run this to disable CCE since it is not supported for CPT
@@ -120,7 +116,7 @@ Instead of `Alpaca`'s Question Answer format, one only needs 1 column - the `"te
 ```python
 from unsloth import FastLanguageModel
 import torch
-max_seq_length = 2048 # Choose any! We auto support RoPE Scaling internally!
+max_seq_length = 2048 # Any length works: Unsloth scales RoPE automatically
 dtype = None # None for auto detection. Float16 for Tesla T4, V100, Bfloat16 for Ampere+
 load_in_4bit = False # Use 4bit quantization to reduce memory usage. Can be False.
 
@@ -133,9 +129,7 @@ model, tokenizer = FastLanguageModel.from_pretrained(
 )
 ```
 
-We now add LoRA adapters so we only need to update 1 to 10% of all parameters!
-
-We also add `embed_tokens` and `lm_head` to allow the model to learn out of distribution data.
+Add LoRA adapters, so training updates only 1 to 10% of all parameters. Adding `embed_tokens` and `lm_head` to the targets lets the model learn out-of-distribution data.
 
 ```python
 model = FastLanguageModel.get_peft_model(
@@ -150,14 +144,14 @@ model = FastLanguageModel.get_peft_model(
     # [NEW] "unsloth" uses 30% less VRAM, fits 2x larger batch sizes!
     use_gradient_checkpointing = "unsloth", # True or "unsloth" for very long context
     random_state = 3407,
-    use_rslora = True,  # We support rank stabilized LoRA
+    use_rslora = True,  # Rank-stabilized LoRA
     loftq_config = None, # And LoftQ
 )
 ```
 
-<a name="Data"></a>
-### Data Prep
-We now use the Tiny Stories dataset from https://huggingface.co/datasets/roneneldan/TinyStories. We only sample the first 5000 rows to speed training up. We must add `EOS_TOKEN` or `tokenizer.eos_token` or else the model's generation will go on forever.
+## Data prep
+
+Load the [Tiny Stories dataset](https://huggingface.co/datasets/roneneldan/TinyStories). The code samples only the first 2,500 rows to speed up training. Add `EOS_TOKEN` (`tokenizer.eos_token`) to each story, or the model's generation goes on forever.
 
 ```python
 from datasets import load_dataset
@@ -168,7 +162,7 @@ def formatting_prompts_func(examples):
 dataset = dataset.map(formatting_prompts_func, batched = True,)
 ```
 
-Print out 5 stories from `Tiny Stories`
+Print five stories from Tiny Stories:
 
 ```python
 for row in dataset[:5]["text"]:
@@ -176,11 +170,11 @@ for row in dataset[:5]["text"]:
     print(row)
 ```
 
-<a name="Train"></a>
-### Continued Pretraining
-Now let's use Unsloth's `UnslothTrainer`! More docs here: [TRL SFT docs](https://huggingface.co/docs/trl/sft_trainer). We do 20 steps to speed things up, but you can set `num_train_epochs=1` for a full run, and turn off `max_steps=None`.
+## Continued pre-training
 
-Also set `embedding_learning_rate` to be a learning rate at least 2x or 10x smaller than `learning_rate` to make continual pretraining work!
+Train with Unsloth's `UnslothTrainer`, which builds on the [TRL SFT trainer](https://huggingface.co/docs/trl/sft_trainer). The config runs one full epoch (`num_train_epochs=1`); for a quick test, set `max_steps` instead.
+
+Set `embedding_learning_rate` 2 to 10 times smaller than `learning_rate`, or continued pre-training doesn't work.
 
 ```python
 from trl import SFTTrainer
@@ -245,13 +239,11 @@ print(f"Peak reserved memory % of max memory = {used_percentage} %.")
 print(f"Peak reserved memory for training % of max memory = {lora_percentage} %.")
 ```
 
-<a name="Inference"></a>
-### Inference
-Let's run the model!
+## Inference
 
-We first will try to see if the model follows the style and understands to write a story that is within the distribution of "Tiny Stories". Ie a story fit for a bed time story most likely.
+Run the model to check that it follows the style of Tiny Stories and writes a story fit for bedtime. The prompt "Once upon a time, in a galaxy, far far away," is usually associated with Star Wars, so it tests whether the model stays in the Tiny Stories style.
 
-We select "Once upon a time, in a galaxy, far far away," since it normally is associated with Star Wars.
+The generation uses the sampling settings recommended in the model card.
 
 ```python
 from transformers import TextIteratorStreamer
@@ -274,6 +266,10 @@ generation_kwargs = dict(
     streamer = text_streamer,
     max_new_tokens = 256,
     use_cache = True,
+    do_sample = True,
+    temperature = 0.1,
+    top_k = 50,
+    repetition_penalty = 1.05,
 )
 thread = Thread(target = model.generate, kwargs = generation_kwargs)
 thread.start()
@@ -295,10 +291,4 @@ for j, new_text in enumerate(text_streamer):
 pass
 ```
 
-And we're done! If you have any questions on Unsloth, we have a [Discord](https://discord.gg/unsloth) channel! If you find any bugs or want to keep updated with the latest LLM stuff, or need help, join projects etc, feel free to join our Discord!
-
-Some other links:
-1. Train your own reasoning model - Llama GRPO notebook [Free Colab](https://colab.research.google.com/github/unslothai/notebooks/blob/main/nb/Llama3.1_(8B)-GRPO.ipynb)
-2. Saving finetunes to Ollama. [Free notebook](https://colab.research.google.com/github/unslothai/notebooks/blob/main/nb/Llama3_(8B)-Ollama.ipynb)
-3. Llama 3.2 Vision finetuning - Radiography use case. [Free Colab](https://colab.research.google.com/github/unslothai/notebooks/blob/main/nb/Llama3.2_(11B)-Vision.ipynb)
-6. See notebooks for DPO, ORPO, Continued pretraining, conversational finetuning and more on our [documentation](https://docs.unsloth.ai/get-started/unsloth-notebooks)!
+For questions about Unsloth, or to report bugs, join the [Unsloth Discord](https://discord.gg/unsloth). For notebooks on DPO, ORPO, continued pre-training, conversational fine-tuning, and more, see the [Unsloth documentation](https://docs.unsloth.ai/get-started/unsloth-notebooks).

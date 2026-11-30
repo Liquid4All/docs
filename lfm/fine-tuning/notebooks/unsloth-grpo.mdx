@@ -14,12 +14,13 @@ description: "Train a text LFM with GRPO and LoRA using Unsloth."
 Fine-tuning requires a GPU. If you don't have one locally, you can run this notebook for free on [Google Colab](https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_with_unsloth.ipynb) using a free NVIDIA T4 GPU instance.
 
 
-### What's in this notebook?
+## What's in this notebook
 
-In this notebook you will learn how to use Group Relative Policy Optimization (GRPO) for reinforcement learning-based fine-tuning with Unsloth.
-We will use the [LFM2.5-1.2B-Instruct](https://docs.liquid.ai/docs/models/lfm25-1.2b-instruct) model and train it on mathematical reasoning tasks using the Open R1 Math dataset. GRPO is ideal for verifiable tasks where you can programmatically evaluate the correctness of model outputs, such as math problems, code generation, and structured data tasks.
+This notebook shows how to use Group Relative Policy Optimization (GRPO) for reinforcement learning-based fine-tuning with Unsloth.
+It trains [LFM2.5-1.2B-Instruct](https://docs.liquid.ai/docs/models/lfm25-1.2b-instruct) on mathematical reasoning tasks using the Open R1 Math dataset. GRPO is ideal for verifiable tasks where you can programmatically evaluate the correctness of model outputs, such as math problems, code generation, and structured data tasks.
 
-We will cover
+It covers:
+
 - Environment setup
 - Data preparation for GRPO
 - Reward function design
@@ -27,7 +28,7 @@ We will cover
 - Local inference with your new model
 - Model saving and exporting it into the format you need for **deployment**.
 
-### Deployment options
+## Deployment options
 
 LFM2.5 models are small and efficient, enabling deployment across a wide range of platforms:
 
@@ -78,13 +79,9 @@ LFM2.5 models are small and efficient, enabling deployment across a wide range o
   </tr>
 </table>
 
-### Need help building with our models and tools?
-Join the Liquid AI Discord Community and ask.
+For help building with LFMs, join the Liquid AI Discord community.
 
-
-And now, let the fine tune begin!
-
-### Installation
+## Installation
 
 ```python
 %%capture
@@ -94,7 +91,7 @@ if "COLAB_" not in "".join(os.environ.keys()):
     # If you're not in Colab, just use pip install or uv pip install
     !pip install unsloth vllm
 else:
-    pass # For Colab / Kaggle, we need extra instructions hidden below \/
+    pass # Colab and Kaggle need the extra instructions below
 ```
 
 ```python
@@ -118,11 +115,11 @@ else:
 !uv pip install --no-deps trl==0.22.2
 ```
 
-### Unsloth
+## Load the model
 
 Goal: To convert `LFM2.5-1.2B-Instruct` into a reasoning model via GRPO by using OpenR1's Math dataset.
 
-We first pre fine-tune the model to make GRPO skip trying to match formatting - this speeds GRPO up.
+A short supervised pre-fine-tuning step first teaches the model the output format, so GRPO doesn't spend steps learning it. This speeds GRPO up.
 
 ```python
 import os
@@ -165,11 +162,14 @@ inputs = tokenizer.apply_chat_template(
     return_dict = True,
 ).to(model.device)
 from transformers import TextStreamer
-_ = model.generate(**inputs, max_new_tokens = 4096, use_cache = True, streamer = TextStreamer(tokenizer))
+_ = model.generate(
+    **inputs, max_new_tokens = 4096, use_cache = True,
+    temperature = 0.1, top_k = 50, repetition_penalty = 1.05,
+    streamer = TextStreamer(tokenizer),
+)
 ```
 
-### GRPO chat template
-Since we're using an instruct model, we need to ask the model to output `<think>` and `</think>` tokens in the system prompt. This will guide the model's responses and make the final answers easier to parse.
+**GRPO chat template.** The model is an instruct model, so the system prompt asks it to output `<think>` and `</think>` tokens. This will guide the model's responses and make the final answers easier to parse.
 
 ```python
 reasoning_start = "<think>"
@@ -181,7 +181,7 @@ f"Think step by step between {reasoning_start} and {reasoning_end} and then"\
 system_prompt
 ```
 
-Let's see how the chat template behaves on an example:
+See how the chat template behaves on an example:
 
 ```python
 tokenizer.apply_chat_template([
@@ -192,10 +192,9 @@ tokenizer.apply_chat_template([
 ], tokenize = False, add_generation_prompt = True)
 ```
 
-### Pre fine-tuning for formatting
-We now use a subset of NVIDIA's [Open Math Reasoning dataset](https://huggingface.co/datasets/nvidia/OpenMathReasoning) which was filtered to only include high quality DeepSeek R1 traces.
+**Pre-fine-tuning for formatting.** This step uses a subset of NVIDIA's [Open Math Reasoning dataset](https://huggingface.co/datasets/nvidia/OpenMathReasoning), filtered to include only high-quality DeepSeek R1 traces.
 
-We'll only filter ~59 or so examples to first "prime" / pre fine-tune the model to understand our custom GRPO formatting.
+About 59 examples are enough to prime the model on the custom GRPO format.
 
 ```python
 from datasets import load_dataset
@@ -215,7 +214,7 @@ dataset = dataset.iloc[np.where(is_number)[0]]
 dataset
 ```
 
-We have to format the dataset to follow our GRPO style formatting:
+Format the dataset in the GRPO style:
 
 ```python
 def format_dataset(x):
@@ -237,7 +236,7 @@ Check to see if it worked:
 tokenizer.apply_chat_template(dataset["Messages"][0], tokenize = False)
 ```
 
-Let's truncate the pre fine-tuning dataset to `max_seq_length/2` since we don't want too long reasoning traces.
+Truncate the pre-fine-tuning dataset to `max_seq_length/2` to avoid overly long reasoning traces.
 
 Note this might take 2 minutes!
 
@@ -248,7 +247,7 @@ dataset = dataset.loc[dataset["N"] <= max_seq_length/2].copy()
 dataset.shape
 ```
 
-We then tokenize the messages and convert it to a Hugging Face compatible dataset format:
+Tokenize the messages and convert them to a Hugging Face dataset:
 
 ```python
 from datasets import Dataset
@@ -258,7 +257,7 @@ dataset = Dataset.from_pandas(dataset)
 dataset
 ```
 
-Let's now pre fine-tune the model so it follows our custom GRPO formatting!
+Pre-fine-tune the model so it follows the custom GRPO format:
 
 ```python
 from trl import SFTTrainer, SFTConfig
@@ -288,7 +287,7 @@ trainer = SFTTrainer(
 trainer.train()
 ```
 
-Let's check if the model has learnt to follow the custom format:
+Check that the model has learned the custom format:
 
 ```python
 import gc
@@ -297,7 +296,7 @@ for _ in range(5):
     gc.collect()
 ```
 
-Let's use Unsloth normal inference (not vLLM):
+Use Unsloth's standard inference (not vLLM):
 
 ```python
 text = tokenizer.apply_chat_template(
@@ -309,13 +308,15 @@ text = tokenizer.apply_chat_template(
 from transformers import TextStreamer
 _ = model.generate(
     **tokenizer(text, return_tensors = "pt").to("cuda"),
-    temperature = 1,
+    temperature = 0.1,
+    top_k = 50,
+    repetition_penalty = 1.05,
     max_new_tokens = 4096,
     streamer = TextStreamer(tokenizer, skip_prompt = False),
 )
 ```
 
-Yes it did follow the formatting! Great! Let's remove some items before the GRPO step
+If the output follows the format, free some memory before the GRPO step:
 
 ```python
 del dataset
@@ -324,10 +325,9 @@ import gc
 gc.collect()
 ```
 
-### Data Prep
-<a name="Data"></a>
+## Data prep
 
-We're using Hugging Face's [Open R1 Math dataset](https://huggingface.co/datasets/open-r1/DAPO-Math-17k-Processed). You can also utilize OpenAI's famous [GSM8K dataset](https://huggingface.co/datasets/openai/gsm8k)
+GRPO uses Hugging Face's [Open R1 Math dataset](https://huggingface.co/datasets/open-r1/DAPO-Math-17k-Processed). You can also utilize OpenAI's famous [GSM8K dataset](https://huggingface.co/datasets/openai/gsm8k)
 
 ```python
 from datasets import load_dataset
@@ -335,7 +335,7 @@ dataset = load_dataset("open-r1/DAPO-Math-17k-Processed", "en", split = "train")
 dataset
 ```
 
-Let's look at the first row:
+Look at the first row:
 
 ```python
 dataset[0]["prompt"]
@@ -345,7 +345,7 @@ dataset[0]["prompt"]
 dataset[0]["solution"]
 ```
 
-In GSM8K, we notice all answers like about have a ####, so we extract it. But for the Open R1 dataset, we can skip the below.
+In GSM8K, every answer follows a `####` marker, so the code below extracts it. For the Open R1 dataset, you can skip this step.
 
 ```python
 def extract_hash_answer(text):
@@ -355,7 +355,7 @@ def extract_hash_answer(text):
 extract_hash_answer(dataset[0]["solution"])
 ```
 
-Let's map the dataset! and see the first row:
+Map the dataset and look at the first row:
 
 ```python
 dataset = dataset.map(lambda x: {
@@ -368,7 +368,7 @@ dataset = dataset.map(lambda x: {
 dataset[0]
 ```
 
-We create a regex format to match the reasoning sections and answers:
+Create a regex that matches the reasoning sections and answers:
 
 ```python
 import re
@@ -387,7 +387,7 @@ match_format = re.compile(
 match_format
 ```
 
-We verify it works:
+Check that it works:
 
 ```python
 match_format.findall(
@@ -403,7 +403,7 @@ match_format.findall(
 )
 ```
 
-We now want to create a reward function to match the format exactly - we reward it with 3 points if it succeeds:
+The first reward function checks that the format matches exactly, and gives 3 points if it does:
 
 ```python
 def match_format_exactly(completions, **kwargs):
@@ -417,7 +417,7 @@ def match_format_exactly(completions, **kwargs):
     return scores
 ```
 
-If it fails, we want to reward the model if it at least follows the format partially, by counting each symbol:
+If the format doesn't match, the second reward function gives partial credit for each format symbol it finds:
 
 ```python
 def match_format_approximately(completions, **kwargs):
@@ -425,17 +425,17 @@ def match_format_approximately(completions, **kwargs):
     for completion in completions:
         score = 0
         response = completion[0]["content"]
-        # Count how many keywords are seen - we penalize if too many!
-        # If we see 1, then plus some points!
+        # Count the keywords seen; penalize too many
+        # One occurrence earns some points
 
-        # No need to reward <start_working_out> since we always prepend it!
+        # No reward for <start_working_out>: it's always prepended
         score += 0.5 if response.count(reasoning_start) == 1 else -1.0
         score += 0.5 if response.count(reasoning_end)   == 1 else -1.0
         scores.append(score)
     return scores
 ```
 
-Finally, we want to extract the generated answer, and reward or penalize it! We also reward it based on how close the answer is to the true one via ratios:
+The third reward function extracts the generated answer and rewards or penalizes it, with partial credit for answers whose ratio to the true answer is close:
 
 ```python
 def check_answer(prompts, completions, answer, **kwargs):
@@ -461,7 +461,7 @@ def check_answer(prompts, completions, answer, **kwargs):
         elif guess.strip() == true_answer.strip():
             score += 3.5
         else:
-            # We also reward it if the answer is close via ratios!
+            # Partial reward if the answer is close by ratio
             # Ie if the answer is within some range, reward it!
             try:
                 ratio = float(guess) / float(true_answer)
@@ -474,9 +474,9 @@ def check_answer(prompts, completions, answer, **kwargs):
     return scores
 ```
 
-Also sometimes it might not be 1 number as the answer, but like a sentence for example "The solution is $20" -> we extract 20.
+Sometimes the answer isn't a single number but a sentence, for example "The solution is $20". The code extracts 20.
 
-We also remove possible commas for example as in 123,456
+It also removes commas, for example in 123,456.
 
 ```python
 match_numbers = re.compile(
@@ -489,7 +489,7 @@ print(match_numbers.findall("The answer is -0.234"))
 print(match_numbers.findall("17"))
 ```
 
-We now prepare our main function which will print out the generated responses and the true answer, along with another reward function which converts text to float via `float` and sees if it's the same.
+The last reward function prints the generated responses and the true answer, converts the text to a number with `float`, and checks that it matches.
 
 ```python
 global PRINTED_TIMES
@@ -533,9 +533,7 @@ def check_numbers(prompts, completions, answer, **kwargs):
     return scores
 ```
 
-Get the top 90% prompt length so we don't accidentally truncate them!
-
-Ie we'll remove the top 10% long prompts.
+Get the 90th-percentile prompt length, so that prompts aren't truncated. This removes the longest 10% of prompts.
 
 ```python
 tokenized = dataset.map(
@@ -554,8 +552,7 @@ dataset = dataset.select(np.where(np.array(tokenized["L"]) <= maximum_length)[0]
 del tokenized
 ```
 
-<a name="Train"></a>
-### Train the model
+## Train the model
 
 Now set up GRPO Trainer and all configurations!
 
@@ -603,7 +600,7 @@ training_args = GRPOConfig(
 )
 ```
 
-And let's run the trainer! If you scroll up, you'll see a table of rewards. The goal is to see the `reward` column increase!
+Run the trainer. The trainer prints a table of rewards; the `reward` column should increase.
 
 You might have to wait 150 to 200 steps for any action. You'll probably get 0 reward for the first 100 steps. Please be patient!
 
@@ -636,9 +633,8 @@ trainer = GRPOTrainer(
 trainer.train()
 ```
 
-<a name="Inference"></a>
-### Inference
-Now let's try the model we just trained! First, let's first try the model without any GRPO trained:
+## Inference
+Try the model, first without the GRPO-trained LoRA adapter:
 
 ```python
 messages = [
@@ -654,7 +650,6 @@ _ = model.generate(
     **inputs,
     temperature = 0.1,
     top_k = 50,
-    top_p = 0.1,
     repetition_penalty=1.05,
     max_new_tokens = 1024,
     use_cache = True,
@@ -662,7 +657,7 @@ _ = model.generate(
 )
 ```
 
-And now with the LoRA we just trained with GRPO - we first save the LoRA first!
+Save the GRPO-trained LoRA adapter:
 
 ```python
 model.save_lora("grpo_saved_lora")
@@ -682,7 +677,7 @@ with safe_open("grpo_saved_lora/adapter_model.safetensors", framework = "pt") as
         assert(n_zeros.item() != tensor.numel())
 ```
 
-Now we load the LoRA and test:
+Load the LoRA adapter and test it:
 
 ```python
 messages = [
@@ -701,7 +696,6 @@ _ = model.generate(
     **inputs,
     temperature = 0.1,
     top_k = 50,
-    top_p = 0.1,
     repetition_penalty=1.05,
     max_tokens = 1024,
     use_cache = True,
@@ -709,12 +703,11 @@ _ = model.generate(
 )
 ```
 
-Our reasoning model is much better - it's not always correct, since we only trained it for an hour or so - it'll be better if we extend the sequence length and train for longer!
+The reasoning model does better, but it isn't always correct after about an hour of training. A longer sequence length and longer training improve it further.
 
-<a name="Save"></a>
-### Saving to float16 for VLLM
+## Save in float16 for vLLM
 
-We also support saving to `float16` directly. Select `merged_16bit` for float16 or `merged_4bit` for int4. We also allow `lora` adapters as a fallback. Use `push_to_hub_merged` to upload to your Hugging Face account! You can go to https://huggingface.co/settings/tokens for your personal tokens.
+Unsloth can also save in `float16` directly. Select `merged_16bit` for float16 or `merged_4bit` for int4, or `lora` adapters as a fallback. Use `push_to_hub_merged` to upload to your Hugging Face account; create a token in your [Hugging Face settings](https://huggingface.co/settings/tokens).
 
 ```python
 # Merge to 16bit
@@ -734,15 +727,15 @@ if False:
     tokenizer.push_to_hub("hf/model", token = "")
 ```
 
-### GGUF / llama.cpp Conversion
-To save to `GGUF` / `llama.cpp`, we support it natively now! We clone `llama.cpp` and we default save it to `q8_0`. We allow all methods like `q4_k_m`. Use `save_pretrained_gguf` for local saving and `push_to_hub_gguf` for uploading to HF.
+## Convert to GGUF for llama.cpp
+Unsloth saves to GGUF for llama.cpp natively: it clones `llama.cpp` and saves to `q8_0` by default, and supports other methods such as `q4_k_m`. Use `save_pretrained_gguf` for local saving and `push_to_hub_gguf` for uploading to HF.
 
-Some supported quant methods (full list on our [Wiki page](https://github.com/unslothai/unsloth/wiki#gguf-quantization-options)):
+Some supported quant methods (full list in the [Unsloth wiki](https://github.com/unslothai/unsloth/wiki#gguf-quantization-options)):
 * `q8_0` - Fast conversion. High resource use, but generally acceptable.
 * `q4_k_m` - Recommended. Uses Q6_K for half of the attention.wv and feed_forward.w2 tensors, else Q4_K.
 * `q5_k_m` - Recommended. Uses Q6_K for half of the attention.wv and feed_forward.w2 tensors, else Q5_K.
 
-[**NEW**] To finetune and auto export to Ollama, try our [Ollama notebook](https://colab.research.google.com/github/unslothai/notebooks/blob/main/nb/Llama3_(8B)-Ollama.ipynb)
+To fine-tune and export to Ollama automatically, see Unsloth's [Ollama notebook](https://colab.research.google.com/github/unslothai/notebooks/blob/main/nb/Llama3_(8B)-Ollama.ipynb)
 
 ```python
 # Save to 8bit Q8_0
@@ -771,10 +764,4 @@ if False:
 
 Now, use the `model-unsloth.gguf` file or `model-unsloth-Q4_K_M.gguf` file in llama.cpp.
 
-And we're done! If you have any questions on Unsloth, we have a [Discord](https://discord.gg/unsloth) channel! If you find any bugs or want to keep updated with the latest LLM stuff, or need help, join projects etc, feel free to join our Discord!
-
-Some other links:
-1. Train your own reasoning model - Llama GRPO notebook [Free Colab](https://colab.research.google.com/github/unslothai/notebooks/blob/main/nb/Llama3.1_(8B)-GRPO.ipynb)
-2. Saving finetunes to Ollama. [Free notebook](https://colab.research.google.com/github/unslothai/notebooks/blob/main/nb/Llama3_(8B)-Ollama.ipynb)
-3. Llama 3.2 Vision finetuning - Radiography use case. [Free Colab](https://colab.research.google.com/github/unslothai/notebooks/blob/main/nb/Llama3.2_(11B)-Vision.ipynb)
-6. See notebooks for DPO, ORPO, Continued pretraining, conversational finetuning and more on our [documentation](https://docs.unsloth.ai/get-started/unsloth-notebooks)!
+For questions about Unsloth, or to report bugs, join the [Unsloth Discord](https://discord.gg/unsloth). For notebooks on DPO, ORPO, continued pre-training, conversational fine-tuning, and more, see the [Unsloth documentation](https://docs.unsloth.ai/get-started/unsloth-notebooks).

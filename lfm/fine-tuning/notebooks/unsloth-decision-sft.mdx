@@ -13,19 +13,19 @@ description: "Fine-tune a decision model for intent classification with Unsloth.
 
 This tutorial shows you how to fine-tune a decision model, a model that makes decisions instead of generating text, on your own labels.
 
-We fine-tune our [`d1-3B`](https://huggingface.co/LiquidAI/d1-3B) decision model with Supervised Fine-tuning (SFT) and LoRA using Unsloth, with intent classification for customer support routing on Banking77 as the example.
+This guide fine-tunes the [`d1-3B`](https://huggingface.co/LiquidAI/d1-3B) decision model with supervised fine-tuning (SFT) and LoRA using Unsloth, with intent classification for customer support routing on Banking77 as the example.
 
 Follow along if it's your first time using Unsloth, or take single code snippets for your own workflow
 
-## What You'll Find:
+## What you'll find
 - **LoRA + SFT** - Fine-tune the d1-3B decision model on your own decisions using LoRA (from PEFT)
 - **Evaluation** - Compare the decision model's accuracy before and after fine-tuning
 
-## Prerequisites:
+## Prerequisites
 - **GPU Runtime**: Select a GPU in `Runtime` → `Change runtime type`. A free T4 GPU is enough (about 30 minutes of training)
 - **Hugging Face Account**: Only needed to push your model to the Hub
 
-### Installation
+## Installation
 
 ```python
 %%capture
@@ -41,13 +41,13 @@ else:
 !pip install --no-deps trl==1.15.0
 ```
 
-### Loading d1-3B
+## Load d1-3B
 
-d1-3B ships its own code for the System One API (`system_one` and `system_one_batch`), so we load it with `trust_remote_code = True`.
+d1-3B ships its own code for the System One API (`system_one` and `system_one_batch`), so the code loads it with `trust_remote_code = True`.
 
-We also download the model repository locally. It contains `prompt.py`, the module d1-3B uses to turn a state and a question into a prompt. We will reuse it to build our training data, so that the model sees the exact same prompt during training and inference.
+The code also downloads the model repository. It contains `prompt.py`, the module d1-3B uses to turn a state and a question into a prompt. The training data is built with the same module, so that the model sees the exact same prompt during training and inference.
 
-Unsloth needs to be imported before Transformers, so we import it first.
+Unsloth must be imported before Transformers, so the code imports it first.
 
 ```python
 from unsloth import FastVisionModel # Import Unsloth before Transformers!
@@ -73,7 +73,7 @@ model = AutoModel.from_pretrained(
 ).to("cuda")
 ```
 
-### What is a decision model?
+## What is a decision model
 
 A decision model is a model that makes decisions instead of generating text: it answers yes/no, multiple-choice, and scoring questions with a probability for each answer, in a single forward pass. Typical uses are classification, routing and triage, content moderation, and LLM-as-a-judge scoring.
 
@@ -83,7 +83,7 @@ d1-3B is a 3B parameter decision model built on [LFM2.5-VL-3B](https://huggingfa
 - `choice`: One of named options, with a probability for each
 - `score`: A level on an ordered scale of 2 to 10 levels
 
-Before we fine-tune, let's see how d1-3B makes a decision. We ask a `choice` question about a customer message:
+Before fine-tuning, see how d1-3B makes a decision. The code asks a `choice` question about a customer message:
 
 ```python
 state = "I was charged twice this month, please refund one of them."
@@ -124,7 +124,7 @@ The model then runs one forward pass and reads the next-token probabilities at t
 
 This means that fine-tuning a decision model is regular SFT where **the completion is a single token: the code of the correct option**, followed by the end-of-turn token `<|im_end|>`.
 
-Let's free up the GPU memory before we load the model for training:
+Free up the GPU memory before loading the model for training:
 
 ```python
 import gc
@@ -134,11 +134,11 @@ gc.collect()
 torch.cuda.empty_cache()
 ```
 
-### Unsloth
+## Load the model for training
 
-For training, we load the same weights with Unsloth's `FastVisionModel`. d1-3B's checkpoint uses the standard LFM2-VL module names, so we don't need its custom code here.
+For training, the code loads the same weights with Unsloth's `FastVisionModel`. d1-3B's checkpoint uses standard module names, so training doesn't need its custom code.
 
-**Why not `FastDecisionModel`?** Unsloth also has `FastDecisionModel` and `DecisionTrainer` for training decision models. Given d1-3B, they would add a new, randomly initialized decision head on top of the model and save the result in Unsloth's own decision-model format. You would lose d1-3B's trained readout and its System One API. Instead, we fine-tune d1-3B's own readout: the model keeps answering at the answer slot, and the fine-tuned model works with `system_one` exactly like d1-3B.
+**Why not `FastDecisionModel`?** Unsloth also has `FastDecisionModel` and `DecisionTrainer` for training decision models. Given d1-3B, they would add a new, randomly initialized decision head on top of the model and save the result in Unsloth's own decision-model format. You would lose d1-3B's trained readout and its System One API. Instead, this guide fine-tunes d1-3B's own readout: the model keeps answering at the answer slot, and the fine-tuned model works with `system_one` exactly like d1-3B.
 
 ```python
 from unsloth import FastVisionModel
@@ -146,16 +146,17 @@ from transformers import AutoModelForImageTextToText
 
 model, processor = FastVisionModel.from_pretrained(
     model_name = model_id,
-    # d1-3B's config only registers its own AutoModel class, so we name the standard class with the language model head
+    # d1-3B's config only registers its own AutoModel class, so name the
+    # standard class with the language model head
     auto_model = AutoModelForImageTextToText,
     max_seq_length = 2048, # Choose any for long context!
     load_in_4bit = False, # 4 bit quantization to reduce memory
 )
 ```
 
-We now add LoRA adapters so we only need to update a small amount of parameters!
+Add LoRA adapters, so training updates only a small share of the parameters.
 
-Our task is text-only, so we only adapt the language model: its attention layers (`q_proj`, `k_proj`, `v_proj`, `out_proj`), its short convolution layers (`in_proj`, `out_proj`), and its MLP layers (`w1`, `w2`, `w3`). Unsloth's `finetune_*_layers` options select layers by name and skip LFM2's convolution layers, so we pass a regex as `target_modules` instead.
+The task is text-only, so only the language model is adapted: its attention layers (`q_proj`, `k_proj`, `v_proj`, `out_proj`), its short convolution layers (`in_proj`, `out_proj`), and its MLP layers (`w1`, `w2`, `w3`). Unsloth's `finetune_*_layers` options select layers by name and skip the convolution layers, so the code passes a regex as `target_modules` instead.
 
 ```python
 model = FastVisionModel.get_peft_model(
@@ -169,14 +170,13 @@ model = FastVisionModel.get_peft_model(
     # [NEW] "unsloth" uses 30% less VRAM, fits 2x larger batch sizes!
     use_gradient_checkpointing = "unsloth", # True or "unsloth" for very long context
     random_state = 3407,
-    use_rslora = False,  # We support rank stabilized LoRA
+    use_rslora = False,  # Rank-stabilized LoRA
     loftq_config = None, # And LoftQ
 )
 ```
 
-<a name="Data"></a>
-### Data Prep
-We will use [Banking77](https://huggingface.co/datasets/mteb/banking77), a dataset of ~13k online banking customer messages, each labeled with one of 77 fine-grained intents. We train on 3,000 messages and evaluate on 100 to keep things fast. Feel free to increase these numbers with `select(range(...))`.
+## Data prep
+The data is [Banking77](https://huggingface.co/datasets/mteb/banking77), a dataset of about 13k online banking customer messages, each labeled with one of 77 fine-grained intents. Training uses 3,000 messages and evaluation 100, to keep things fast. Increase these numbers with `select(range(...))`.
 
 ```python
 from datasets import load_dataset
@@ -186,17 +186,17 @@ test_dataset = dataset["test"].shuffle(seed = 42).select(range(100))
 dataset
 ```
 
-Let's see how the first row looks like!
+Look at the first row:
 
 ```python
 train_dataset[0]
 ```
 
-### Data processing
+## Process the data
 
 Banking77 contains reworded versions of the same request, such as "can you tell me why my transfer failed?" and "Can you please tell me why my transfer failed?". If one lands in training and the other in evaluation, the evaluation rewards memorization and overstates what fine-tuning gained.
 
-So we split by **case**: messages that ask the same thing stay on the same side. If your own data has a case, ticket, or conversation ID, group by that. Banking77 has none, so we approximate one: two messages belong to the same case when they share at least 80% of their words.
+So the code splits by **case**: messages that ask the same thing stay on the same side. If your own data has a case, ticket, or conversation ID, group by that. Banking77 has none, so the code approximates one: two messages belong to the same case when they share at least 80% of their words.
 
 ```python
 import random
@@ -251,9 +251,9 @@ print(f"{len(cases) - len(case_sizes)} training messages reword another training
 print(f"No case on both sides: {len(sft_train)} train and {len(sft_eval)} eval messages")
 ```
 
-We turn the classification task into a single `choice` question. Each intent becomes one option, described by its label name.
+The classification task becomes a single `choice` question. Each intent becomes one option, described by its label name.
 
-**Important**: The option codes are assigned by position: the first option gets the first code, the second option the second, and so on. If we always trained with the options in the same order, the model could learn which code means which intent without reading the option list. Adding or reordering an intent later would then shift the codes and break the fine-tuned model. We avoid that below by giving every training example its own random subset of the intents, in a random order.
+**Important**: The option codes are assigned by position: the first option gets the first code, the second option the second, and so on. With the options always in the same order, the model could learn which code means which intent without reading the option list. Adding or reordering an intent later would then shift the codes and break the fine-tuned model. The code below avoids that by giving every training example its own random subset of the intents, in a random order.
 
 ```python
 labels = sorted(set(dataset["train"]["label_text"]))
@@ -271,9 +271,9 @@ print(f"Number of options: {len(labels)}")
 print(f"First option codes: {dict(list(codes.items())[:5])}")
 ```
 
-With up to 26 options, d1-3B uses the letters `A` to `Z` as codes. With more options, as here, it switches to the two-digit codes `00` to `76`, each of which is a single token. Going from 26 to 27 options therefore changes every code at once, which is another reason to train on shuffled option lists. Our subsets keep at least 27 options, so the codes stay two-digit, as they are when we ask with all 77 intents.
+With up to 26 options, d1-3B uses the letters `A` to `Z` as codes. With more options, as here, it switches to the two-digit codes `00` to `76`, each of which is a single token. Going from 26 to 27 options therefore changes every code at once, which is another reason to train on shuffled option lists. The subsets keep at least 27 options, so the codes stay two-digit, as they are when you ask with all 77 intents.
 
-We now render every message into d1-3B's prompt with its own option list: the correct intent plus a random number of the other intents (27 to 77 options in total), in a random order. We append the code the correct intent gets in that list, followed by `<|im_end|>`, and save it to `text`.
+The code renders every message into d1-3B's prompt with its own option list: the correct intent plus a random number of the other intents (27 to 77 options in total), in a random order. It appends the code the correct intent gets in that list, followed by `<|im_end|>`, and save it to `text`.
 
 Because the list changes from example to example, a code says nothing about which intent it stands for: the model has to read the option list to find the right one, whichever intents it contains.
 
@@ -304,7 +304,7 @@ eval_dataset = sft_eval.map(formatting_prompts_func, with_indices = True, fn_kwa
 print(train_dataset[0]["text"])
 ```
 
-Let's look at two training messages with the same intent. Each prompt has its own option list, so `card arrival` gets a different code in each, and the model has to read the list to answer.
+Look at two training messages with the same intent. Each prompt has its own option list, so `card arrival` gets a different code in each, and the model has to read the list to answer.
 
 ```python
 # The first two training messages whose intent is card_arrival
@@ -319,9 +319,8 @@ for i in [i for i, label in enumerate(sft_train["label_text"]) if label == "card
     print(f"Completion: {completion!r}\n")
 ```
 
-<a name="Train"></a>
-### Train the model
-Now let's use Huggingface TRL's `SFTTrainer`! More docs here: [TRL SFT docs](https://huggingface.co/docs/trl/sft_trainer). We train for one full epoch. Our data is text-only, so we pass the text tokenizer instead of the processor.
+## Train the model
+Train with TRL's `SFTTrainer` (see the [TRL SFT docs](https://huggingface.co/docs/trl/sft_trainer)) for one full epoch. The data is text-only, so the code passes the text tokenizer instead of the processor.
 
 ```python
 from trl import SFTTrainer, SFTConfig
@@ -353,7 +352,7 @@ trainer = SFTTrainer(
 )
 ```
 
-We also use Unsloth's `train_on_completions` method to only train on the assistant outputs and ignore the loss on the user's inputs. For a decision model, the assistant output is the option code.
+Unsloth's `train_on_completions` method trains only on the assistant outputs and ignores the loss on the user's inputs. For a decision model, the assistant output is the option code.
 
 ```python
 from unsloth.chat_templates import train_on_responses_only
@@ -364,13 +363,13 @@ trainer = train_on_responses_only(
 )
 ```
 
-Let's verify masking the instruction part is done! Let's print the first row again.
+Check that the instruction part is masked. Print the first row again:
 
 ```python
 print(tokenizer.decode(trainer.train_dataset[0]["input_ids"]))
 ```
 
-Now let's print the masked out example - you should see only the option code and `<|im_end|>`:
+Print the masked example. Only the option code and `<|im_end|>` should be present:
 
 ```python
 print(tokenizer.decode([tokenizer.pad_token_id if x == -100 else x for x in trainer.train_dataset[0]["labels"]]).replace(tokenizer.pad_token, " ").strip())
@@ -405,11 +404,10 @@ print(f"Peak reserved memory % of max memory = {used_percentage} %.")
 print(f"Peak reserved memory for training % of max memory = {lora_percentage} %.")
 ```
 
-<a name="Save"></a>
-### Saving, loading finetuned models
-To save the final model as LoRA adapters, either use Huggingface's `push_to_hub` for an online save or `save_pretrained` for a local save.
+## Save and load the fine-tuned model
+To save the final model as LoRA adapters, use Hugging Face's `push_to_hub` for an online save or `save_pretrained` for a local save.
 
-**[NOTE]** This ONLY saves the LoRA adapters, and not the full model. To save to 16bit, scroll down!
+This saves only the LoRA adapters, not the full model. To save in 16-bit, see the next section.
 
 ```python
 model.save_pretrained("lora_model")  # Local saving
@@ -418,9 +416,9 @@ tokenizer.save_pretrained("lora_model")
 # tokenizer.push_to_hub("your_name/lora_model", token = "...") # Online saving
 ```
 
-### Saving to float16
+## Save in float16
 
-To use the System One API with your fine-tuned model, merge the LoRA adapters into the model and save it in `float16`. The merged checkpoint contains only the weights and the tokenizer, so we also copy d1-3B's own code and processor configuration into the same folder.
+To use the System One API with your fine-tuned model, merge the LoRA adapters into the model and save it in `float16`. The merged checkpoint contains only the weights and the tokenizer, so the code also copies d1-3B's own code and processor configuration into the same folder.
 
 ```python
 import shutil
@@ -440,9 +438,8 @@ for filename in ["api.py", "hybrid.py", "lfm2_vl.py", "modeling_d1.py", "prompt.
 # upload_folder(folder_path = output_dir, repo_id = "your-model-path")
 ```
 
-<a name="Inference"></a>
-### Evaluation
-Let's see how fine-tuning changed d1-3B's decisions. We first free up the GPU memory and measure how well the original d1-3B performs on the 100 test messages. `system_one_batch` packs many messages into each forward pass.
+## Evaluation
+To see how fine-tuning changed d1-3B's decisions, first free up the GPU memory and measure how well the original d1-3B performs on the 100 test messages. `system_one_batch` packs many messages into each forward pass.
 
 ```python
 del model, trainer
@@ -454,7 +451,7 @@ from tqdm.auto import tqdm
 def evaluate(model, dataset, batch_size = 16):
     """Accuracy of the model's intent decisions on `dataset`, and its predictions."""
     predictions = []
-    # Evaluate in batches, so the progress bar shows how far we are
+    # Evaluate in batches, so the progress bar shows progress
     for start in tqdm(range(0, len(dataset), batch_size), desc = "Evaluating"):
         texts = dataset[start:start + batch_size]["text"]
         responses = model.system_one_batch([(text, {"intent": intent_question}) for text in texts])
@@ -472,7 +469,7 @@ baseline_accuracy, baseline_predictions = evaluate(base_model, test_dataset)
 print(f"Baseline accuracy: {baseline_accuracy:.1%}")
 ```
 
-Now let's free up the GPU memory again and load the fine-tuned model the same way: with `AutoModel` and `trust_remote_code = True`.
+Free up the GPU memory again and load the fine-tuned model the same way: with `AutoModel` and `trust_remote_code = True`.
 
 ```python
 del base_model
