@@ -37,12 +37,12 @@ const SFT_OTHER_MODELS = `Fine-tune other model types with supervised fine-tunin
 <CardGroup cols={3}>
 
 ${[
-  card('Vision', '/lfm/fine-tuning/notebooks/vision-sft', 'Read receipt photos into JSON.'),
-  card('Audio: voice commands', '/lfm/fine-tuning/notebooks/audio-voice-commands', 'Map spoken commands to function calls.'),
-  card('Audio: new voice', '/lfm/fine-tuning/notebooks/audio-new-voice', 'Teach the model a new speaking voice.'),
-  card('Omni: voice commands', '/lfm/fine-tuning/notebooks/omni-voice-commands', 'Map spoken commands to function calls.'),
-  card('Omni: spoken image Q&A', '/lfm/fine-tuning/notebooks/omni-image-qa', 'Answer spoken questions about images.'),
-  card('Decision models', '/lfm/fine-tuning/notebooks/decision-sft', 'Classify customer requests by intent.'),
+  card('Vision', '/lfm/fine-tuning/model-type/vision-sft', 'Read receipt photos into JSON.'),
+  card('Audio: voice commands', '/lfm/fine-tuning/model-type/audio-voice-commands', 'Map spoken commands to function calls.'),
+  card('Audio: new voice', '/lfm/fine-tuning/model-type/audio-new-voice', 'Teach the model a new speaking voice.'),
+  card('Omni: voice commands', '/lfm/fine-tuning/model-type/omni-voice-commands', 'Map spoken commands to function calls.'),
+  card('Omni: spoken image Q&A', '/lfm/fine-tuning/model-type/omni-image-qa', 'Answer spoken questions about images.'),
+  card('Decision models', '/lfm/fine-tuning/model-type/decision-sft', 'Classify customer requests by intent.'),
 ].join('\n\n')}
 
 </CardGroup>`;
@@ -51,7 +51,7 @@ const RLVR_OTHER_MODELS = `Train other model types with verifiable rewards:
 
 <CardGroup cols={3}>
 
-${card('Vision', '/lfm/fine-tuning/notebooks/vision-rlvr', 'Transcribe formula images into LaTeX.')}
+${card('Vision', '/lfm/fine-tuning/model-type/vision-rlvr', 'Transcribe formula images into LaTeX.')}
 
 </CardGroup>`;
 
@@ -94,102 +94,52 @@ const PAGES: Page[] = [
   // Train: other model types
   {
     notebook: 'lfm3_vl_sft_with_trl',
-    out: 'lfm/fine-tuning/notebooks/vision-sft',
+    out: 'lfm/fine-tuning/model-type/vision-sft',
     title: 'Supervised fine-tuning for vision models',
     sidebarTitle: 'Supervised fine-tuning (SFT)',
     description: 'Fine-tune a vision LFM to read receipt photos into JSON with TRL and LoRA.',
   },
   {
     notebook: 'lfm3_vl_grpo_with_trl',
-    out: 'lfm/fine-tuning/notebooks/vision-rlvr',
+    out: 'lfm/fine-tuning/model-type/vision-rlvr',
     title: 'Reinforcement learning for vision models',
     sidebarTitle: 'Reinforcement learning (RLVR)',
     description: 'Train a vision LFM with GRPO to transcribe formula images into LaTeX.',
   },
   {
     notebook: 'lfm3_audio_sft_with_transformers',
-    out: 'lfm/fine-tuning/notebooks/audio-voice-commands',
+    out: 'lfm/fine-tuning/model-type/audio-voice-commands',
     title: 'Voice commands to function calls with audio models',
     sidebarTitle: 'Voice commands',
     description: 'Fine-tune an audio LFM to map spoken smart-home commands to function calls with Transformers.',
   },
   {
     notebook: 'lfm3_audio_tts_sft_with_transformers',
-    out: 'lfm/fine-tuning/notebooks/audio-new-voice',
+    out: 'lfm/fine-tuning/model-type/audio-new-voice',
     title: 'Teach an audio model a new voice',
     sidebarTitle: 'New voice',
     description: 'Fine-tune an audio LFM to speak with a new, consistent voice with Transformers.',
   },
   {
     notebook: 'lfm3_omni_sft_with_transformers',
-    out: 'lfm/fine-tuning/notebooks/omni-voice-commands',
+    out: 'lfm/fine-tuning/model-type/omni-voice-commands',
     title: 'Voice commands to function calls with omni models',
     sidebarTitle: 'Voice commands',
     description: 'Fine-tune an omni LFM to map spoken smart-home commands to function calls with Transformers.',
   },
   {
     notebook: 'lfm3_omni_vqa_sft_with_transformers',
-    out: 'lfm/fine-tuning/notebooks/omni-image-qa',
+    out: 'lfm/fine-tuning/model-type/omni-image-qa',
     title: 'Spoken image Q&A with omni models',
     sidebarTitle: 'Spoken image Q&A',
     description: 'Fine-tune an omni LFM to answer spoken questions about medical images with Transformers.',
   },
   {
     notebook: 'sft_for_decision_models_with_trl',
-    out: 'lfm/fine-tuning/notebooks/decision-sft',
+    out: 'lfm/fine-tuning/model-type/decision-sft',
     title: 'Supervised fine-tuning for decision models',
     sidebarTitle: 'Supervised fine-tuning (SFT)',
     description: 'Fine-tune a decision model to route customer requests by intent with TRL and LoRA.',
-  },
-
-  // Framework pages only (not in the sidebar)
-  {
-    notebook: 'cpt_text_completion_with_unsloth',
-    out: 'lfm/fine-tuning/notebooks/unsloth-cpt-text-completion',
-    title: 'Continued pre-training for text completion with Unsloth',
-    description: 'Continue pre-training an LFM on raw text for text completion with Unsloth.',
-  },
-  {
-    notebook: 'cpt_translation_with_unsloth',
-    out: 'lfm/fine-tuning/notebooks/unsloth-cpt-translation',
-    title: 'Continued pre-training for translation with Unsloth',
-    description: 'Continue pre-training an LFM for a new translation language with Unsloth.',
-  },
-  {
-    notebook: 'sft_with_unsloth',
-    out: 'lfm/fine-tuning/notebooks/unsloth-sft',
-    title: 'Supervised fine-tuning with Unsloth',
-    description: 'Fine-tune a text LFM with supervised fine-tuning and LoRA using Unsloth.',
-  },
-  {
-    notebook: 'grpo_with_unsloth',
-    out: 'lfm/fine-tuning/notebooks/unsloth-grpo',
-    title: 'Reinforcement learning with Unsloth',
-    description: 'Train a text LFM with GRPO and LoRA using Unsloth.',
-  },
-  {
-    notebook: 'sft_for_vision_language_model_with_unsloth',
-    out: 'lfm/fine-tuning/notebooks/unsloth-vision-sft',
-    title: 'Supervised fine-tuning for vision models with Unsloth',
-    description: 'Fine-tune a vision LFM with supervised fine-tuning and LoRA using Unsloth.',
-  },
-  {
-    notebook: 'sft_for_decision_models_with_unsloth',
-    out: 'lfm/fine-tuning/notebooks/unsloth-decision-sft',
-    title: 'Supervised fine-tuning for decision models with Unsloth',
-    description: 'Fine-tune a decision model for intent classification with Unsloth.',
-  },
-  {
-    notebook: 'sft_for_vision_language_model_with_halo',
-    out: 'lfm/fine-tuning/notebooks/halo-vision-sft',
-    title: 'Supervised fine-tuning for vision models with Halo',
-    description: 'Fine-tune a vision LFM with a LoRA adapter using Halo.',
-  },
-  {
-    notebook: 'sft_moe_with_halo',
-    out: 'lfm/fine-tuning/notebooks/halo-moe-sft',
-    title: 'Supervised fine-tuning for MoE models with Halo',
-    description: 'Fine-tune an LFM mixture-of-experts model using Halo.',
   },
 ];
 

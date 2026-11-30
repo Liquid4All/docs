@@ -186,7 +186,7 @@ This quickstart runs SFT on LFM2.5-8B-A1B across two GPUs. For the dataset forma
 
 ## Export
 
-With `save_sharded_ep: false`, Halo gathers the fused expert weights into a single standard Hugging Face checkpoint when it saves, so the result loads with `from_pretrained`. Set it to `true` only if you intend to resume training at the same EP size. From the saved checkpoint, see [Export and deploy](/lfm/fine-tuning/after-training/export-and-deploy) to convert it for your runtime.
+With `save_sharded_ep: false`, Halo gathers the fused expert weights into a single standard Hugging Face checkpoint when it saves, so the result loads with `from_pretrained`. Set it to `true` only if you intend to resume training at the same EP size. From the saved checkpoint, see [Export and deploy](/lfm/fine-tuning/overview#step-4-export-and-deploy) to convert it for your runtime.
 
 ## Cookbook notebooks
 

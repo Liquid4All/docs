@@ -156,27 +156,18 @@ active:
   - /guides/use-case-evaluation
   - /leap/edge-sdk/overview
   - /lfm/fine-tuning
-  - /lfm/fine-tuning/after-training/export-and-deploy
   - /lfm/fine-tuning/datasets
   - /lfm/fine-tuning/frameworks
   - /lfm/fine-tuning/halo
   - /lfm/fine-tuning/leap-finetune
   - /lfm/fine-tuning/liquid-finetune
-  - /lfm/fine-tuning/notebooks/audio-new-voice
-  - /lfm/fine-tuning/notebooks/audio-voice-commands
-  - /lfm/fine-tuning/notebooks/decision-sft
-  - /lfm/fine-tuning/notebooks/halo-moe-sft
-  - /lfm/fine-tuning/notebooks/halo-vision-sft
-  - /lfm/fine-tuning/notebooks/omni-image-qa
-  - /lfm/fine-tuning/notebooks/omni-voice-commands
-  - /lfm/fine-tuning/notebooks/unsloth-cpt-text-completion
-  - /lfm/fine-tuning/notebooks/unsloth-cpt-translation
-  - /lfm/fine-tuning/notebooks/unsloth-decision-sft
-  - /lfm/fine-tuning/notebooks/unsloth-grpo
-  - /lfm/fine-tuning/notebooks/unsloth-sft
-  - /lfm/fine-tuning/notebooks/unsloth-vision-sft
-  - /lfm/fine-tuning/notebooks/vision-rlvr
-  - /lfm/fine-tuning/notebooks/vision-sft
+  - /lfm/fine-tuning/model-type/audio-new-voice
+  - /lfm/fine-tuning/model-type/audio-voice-commands
+  - /lfm/fine-tuning/model-type/decision-sft
+  - /lfm/fine-tuning/model-type/omni-image-qa
+  - /lfm/fine-tuning/model-type/omni-voice-commands
+  - /lfm/fine-tuning/model-type/vision-rlvr
+  - /lfm/fine-tuning/model-type/vision-sft
   - /lfm/fine-tuning/overview
   - /lfm/fine-tuning/techniques/antidoom
   - /lfm/fine-tuning/techniques/cpt

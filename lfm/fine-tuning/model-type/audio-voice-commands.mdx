@@ -1,24 +1,24 @@
 ---
-title: "Supervised fine-tuning (SFT) for omni models: voice commands"
-sidebarTitle: "Omni: Voice commands"
-description: "Fine-tune LFM omni models on speech with supervised fine-tuning (SFT): turn spoken commands into function calls, train a LoRA adapter with Transformers, evaluate it, and export it."
+title: "Supervised fine-tuning (SFT) for audio models: voice commands"
+sidebarTitle: "Audio: ASR (voice commands)"
+description: "Fine-tune LFM audio language models on speech with supervised fine-tuning (SFT): turn spoken commands into function calls, train a LoRA adapter with Transformers, evaluate it, and export it."
 ---
 
-{/* Converted from finetuning/notebooks/lfm3_omni_sft_with_transformers.ipynb in Liquid4All/cookbook by scripts/convertNotebooks.ts. Edited by hand since; sync changes back to the notebook. */}
+{/* Converted from finetuning/notebooks/lfm3_audio_sft_with_transformers.ipynb in Liquid4All/cookbook by scripts/convertNotebooks.ts. Edited by hand since; sync changes back to the notebook. */}
 
 <div className="colab-link">
-  <a href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_omni_sft_with_transformers.ipynb" target="_blank">
+  <a href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_audio_sft_with_transformers.ipynb" target="_blank">
     <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab"></img>
   </a>
 </div>
 
-**Supervised fine-tuning (SFT)** of an omni model, which takes text, images, and audio in, teaches the model a speech task from examples of recordings and the answers you want. **Use SFT on an omni model when** you want it to act on speech directly, such as turning spoken commands into function calls or answering in a fixed format, without a separate speech-to-text step. For how SFT works, see [Supervised fine-tuning](/lfm/fine-tuning/techniques/sft).
+**Supervised fine-tuning (SFT)** of an audio language model teaches the model a speech task from examples of recordings and the answers you want. **Use SFT on an audio model when** you want it to act on speech directly, such as turning spoken commands into function calls or answering in a fixed format, without a separate speech-to-text step. For how SFT works, see [Supervised fine-tuning](/lfm/fine-tuning/techniques/sft).
 
 Compared with SFT on a text model, the training examples hold recordings. The processor turns each recording into audio features, which the audio encoder maps to embeddings in the language model's input. The training usually leaves the audio encoder frozen and adapts only the language model.
 
-## Fine-tune an omni LFM with SFT
+## Fine-tune an audio LFM with SFT
 
-This guide trains an omni model to map spoken smart-home commands directly to function calls: audio in, function call out, with no separate speech-to-text step.
+This guide trains an audio model to map spoken smart-home commands directly to function calls: audio in, function call out, with no separate speech-to-text step.
 
 ```
 "turn on the fan in the living room"
@@ -53,9 +53,9 @@ print(f"PEFT version: {peft.__version__}")
   {/* TODO: add the peak GPU memory printed by the training cell once the notebook has run. */}
 </Note>
 
-### Step 1: Load the omni model and processor
+### Step 1: Load the audio model and processor
 
-Load the model and its processor. The processor bundles the tokenizer, the image, video, and audio preprocessors, and the audio codec. This guide uses only the tokenizer and the audio preprocessor.
+Load the model and its processor. The answers in this guide are text only: the processor also loads the audio codec, which the model uses for speech output, but this guide never uses it.
 
 ```python
 from transformers import (
@@ -63,9 +63,9 @@ from transformers import (
     AutoProcessor,
 )
 
-model_id = "LiquidAI/LFM3-Omni-2B"
+model_id = "LiquidAI/LFM3-Audio-2B"
 
-# Omni support isn't in a Transformers release yet: keep
+# Audio support isn't in a Transformers release yet: keep
 # trust_remote_code=True until it is.
 processor = AutoProcessor.from_pretrained(
     model_id, trust_remote_code=True
@@ -241,7 +241,7 @@ Generate a function call for each evaluation recording, with greedy decoding, an
 - **Function**: the function name is right.
 - **Exact match**: the function name and every argument are right (strict string equality).
 
-`generation_mode="text"` keeps the answer in text.
+`suppress_mixed=True` and `suppress_audio_out=True` keep the answer in text.
 
 ```python
 import re
@@ -275,7 +275,8 @@ def evaluate(model, show=5):
             **inputs,
             max_new_tokens=64,
             do_sample=False,
-            generation_mode="text",
+            suppress_mixed=True,
+            suppress_audio_out=True,
         )
         prompt_length = inputs["input_ids"].shape[1]
         answer = outputs.sequences[0, prompt_length:]
@@ -310,9 +311,9 @@ scores_before = evaluate(model)
 report("before", scores_before)
 ```
 
-Without fine-tuning, the model has never seen this function vocabulary or the pipe-delimited format: it mostly answers in its own `<tool_call>` format with made-up function names, or just transcribes the command. Fine-tuning bakes the 41 function signatures into the weights.
+Without fine-tuning, the model has never seen this function vocabulary or the pipe-delimited format, so it typically just transcribes the command. Fine-tuning bakes the 41 function signatures into the weights.
 
-### Step 4: Train the omni model with SFT
+### Step 4: Train the audio model with SFT
 
 Training takes two steps: add the LoRA adapter, then run the Transformers `Trainer` with the collate function from Step 2. Unlike `SFTTrainer`, the `Trainer` doesn't apply the chat template or mask the prompt: the collate function does both, and the `Trainer` trains on the loss the model returns. For how to choose the adapter settings, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
@@ -350,7 +351,7 @@ The SFT settings that matter most:
 from transformers import Trainer, TrainingArguments
 
 training_args = TrainingArguments(
-    output_dir="./omni-sft-model",
+    output_dir="./audio-sft-model",
     num_train_epochs=1,
     per_device_train_batch_size=16,
     learning_rate=2e-4,
@@ -400,38 +401,38 @@ report("after", scores_after)
 
 Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one.
 
-You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. Formats like GGUF expect a single set of weights, so merge for those. See [Keep the adapter or merge it](/lfm/fine-tuning/after-training/export-and-deploy#keep-the-adapter-or-merge-it).
+You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. Formats like GGUF expect a single set of weights, so merge for those. See [Export and deploy](/lfm/fine-tuning/overview#step-4-export-and-deploy).
 
 ```python
-model.save_pretrained("./omni-sft-model-lora")
+model.save_pretrained("./audio-sft-model-lora")
 
-output_dir = "./omni-sft-model-merged"
+output_dir = "./audio-sft-model-merged"
 merged_model = model.merge_and_unload()
 merged_model.save_pretrained(output_dir)
 processor.save_pretrained(output_dir)
 print(f"Merged model saved to: {output_dir}")
 
 # To push the merged model to the Hugging Face Hub, uncomment:
-# merged_model.push_to_hub("your-username/omni-sft-model")
-# processor.push_to_hub("your-username/omni-sft-model")
+# merged_model.push_to_hub("your-username/audio-sft-model")
+# processor.push_to_hub("your-username/audio-sft-model")
 ```
 
-To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [export and deploy it](/lfm/fine-tuning/after-training/export-and-deploy).
+To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [export and deploy it](/lfm/fine-tuning/overview#step-4-export-and-deploy).
 
 ## Next steps
 
 - **More data**: raise `TRAIN_SHARDS` (up to 16) to improve accuracy on rare functions and argument values.
 - **Your own commands**: record your users' phrasings, or synthesize them with the model's own text-to-speech, and pair them with your API's function calls.
-- **Deploy on device**: the cookbook's [voice assistant example](https://github.com/Liquid4All/cookbook/tree/main/examples/voice-assistant) shows how to quantize a fine-tuned speech model to GGUF and serve it with llama.cpp.
+- **Deploy on device**: the cookbook's [voice assistant example](https://github.com/Liquid4All/cookbook/tree/main/examples/voice-assistant) shows how to quantize a fine-tuned audio model to GGUF and serve it with llama.cpp.
 
 <CardGroup cols={2}>
 
-<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/after-training/export-and-deploy">
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
   Convert the merged model for deployment.
 </Card>
 
-<Card title="Omni: Spoken image Q&A" icon="image" iconType="light" href="/lfm/fine-tuning/notebooks/omni-image-qa">
-  Answer spoken questions about images.
+<Card title="Audio: New voice" icon="microphone" iconType="light" href="/lfm/fine-tuning/model-type/audio-new-voice">
+  Teach the model a new speaking voice.
 </Card>
 
 <Card title="Supervised fine-tuning (SFT)" icon="graduation-cap" iconType="light" href="/lfm/fine-tuning/techniques/sft">

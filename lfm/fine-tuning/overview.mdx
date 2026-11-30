@@ -168,7 +168,7 @@ LFMs train with standard open-source frameworks. Choose the one that fits your m
   **Use when fine-tuning LFM2.5 on a small GPU or free Colab.** Faster, lower-memory LoRA training with ready-to-run notebooks.
 </Card>
 
-<Card title="Liquid Finetune" icon="/images/lfm/fine-tuning/logos/liquid-finetune.svg" href="/lfm/fine-tuning/liquid-finetune">
+<Card title="Liquid Finetune" icon="/favicon.svg" href="/lfm/fine-tuning/liquid-finetune">
   **Use for end-to-end runs, multi-GPU clusters, or AMD ROCm.** Open-source stack from dataset validation to evals and GGUF export, runnable by coding agents.
 </Card>
 
@@ -196,28 +196,28 @@ From your merged 16-bit checkpoint, export and deploy to your target runtime:
 |---|---|---|
 | GPU server or managed cloud | Hugging Face checkpoint | Point [Transformers](/deployment/gpu-inference/transformers), [vLLM](/deployment/gpu-inference/vllm), or [SGLang](/deployment/gpu-inference/sglang) at the merged folder, or upload to Hugging Face Hub for [Modal](/deployment/gpu-inference/modal), [Baseten](/deployment/gpu-inference/baseten), or [fal](/deployment/gpu-inference/fal) |
 | Laptop, desktop, or phone | GGUF | Convert and quantize with [llama.cpp](/deployment/on-device/llama-cpp#converting-custom-models), then run with llama.cpp, [Ollama](/deployment/on-device/ollama), or [LM Studio](/deployment/on-device/lm-studio) |
-| Apple Silicon Mac | MLX | Convert and run with [MLX](/deployment/on-device/mlx#convert-a-fine-tuned-model) |
+| Apple Silicon Mac | MLX | Run with [MLX](/deployment/on-device/mlx) |
 | Edge devices & cross-platform apps | ONNX | Export with [LiquidONNX](/deployment/on-device/onnx) |
 
 [Unsloth](/lfm/fine-tuning/unsloth) and [Liquid Finetune](/lfm/fine-tuning/liquid-finetune) can also export directly to GGUF after training. See [Deploy LFMs](/deployment/overview) for all deployment options.
 
 ## Guides and notebooks
 
-Pick a walkthrough or [cookbook notebook](https://github.com/Liquid4All/cookbook/tree/main/finetuning/notebooks) for your model type and technique:
+Pick a [cookbook notebook](https://github.com/Liquid4All/cookbook/tree/main/finetuning/notebooks) for your model type and technique:
 
-| Model type | Technique | Guides & notebooks |
+| Model type | Technique | Cookbook notebooks |
 |---|---|---|
-| **Text** | CPT | [TRL (LFM3)](/lfm/fine-tuning/techniques/cpt), [Unsloth (LFM2.5, text completion)](/lfm/fine-tuning/notebooks/unsloth-cpt-text-completion), [Unsloth (LFM2.5, translation)](/lfm/fine-tuning/notebooks/unsloth-cpt-translation) |
-| | SFT | [TRL (LFM3)](/lfm/fine-tuning/techniques/sft), [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_with_trl.ipynb), [Unsloth (LFM2.5)](/lfm/fine-tuning/notebooks/unsloth-sft) |
-| | DPO | [TRL (LFM3)](/lfm/fine-tuning/techniques/preference-tuning), [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/dpo_with_trl.ipynb) |
-| | RLVR (GRPO) | [TRL (LFM3)](/lfm/fine-tuning/techniques/verifiable-rewards), [TRL (LFM2.5, instruction following)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_with_trl_ifstruct.ipynb), [TRL (LFM2.5, verifiable tasks)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_for_verifiable_tasks.ipynb), [Unsloth (LFM2.5)](/lfm/fine-tuning/notebooks/unsloth-grpo) |
-| | Antidoom | [TRL (LFM2.5)](/lfm/fine-tuning/techniques/antidoom) |
-| **Vision** | SFT | [TRL (LFM3)](/lfm/fine-tuning/notebooks/vision-sft), [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_vision_language_model_with_trl.ipynb), [Unsloth (LFM2.5)](/lfm/fine-tuning/notebooks/unsloth-vision-sft), [Halo (LFM2.5)](/lfm/fine-tuning/notebooks/halo-vision-sft) |
-| | RLVR (GRPO) | [TRL (LFM3)](/lfm/fine-tuning/notebooks/vision-rlvr) |
-| **Audio** | SFT | [Transformers (LFM3, voice commands)](/lfm/fine-tuning/notebooks/audio-voice-commands), [Transformers (LFM3, new voice)](/lfm/fine-tuning/notebooks/audio-new-voice) |
-| **Omni** | SFT | [Transformers (LFM3, voice commands)](/lfm/fine-tuning/notebooks/omni-voice-commands), [Transformers (LFM3, spoken image Q&A)](/lfm/fine-tuning/notebooks/omni-image-qa) |
-| **Decision** | SFT | [TRL (d1)](/lfm/fine-tuning/notebooks/decision-sft), [Unsloth (d1)](/lfm/fine-tuning/notebooks/unsloth-decision-sft) |
-| **MoE** | SFT | [Halo (LFM2.5)](/lfm/fine-tuning/notebooks/halo-moe-sft) |
+| **Text** | CPT | [TRL (LFM3)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_cpt_with_trl.ipynb), [Unsloth (LFM2.5, text completion)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/cpt_text_completion_with_unsloth.ipynb), [Unsloth (LFM2.5, translation)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/cpt_translation_with_unsloth.ipynb) |
+| | SFT | [TRL (LFM3)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_sft_with_trl.ipynb), [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_with_trl.ipynb), [Unsloth (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_with_unsloth.ipynb) |
+| | DPO | [TRL (LFM3)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_dpo_with_trl.ipynb), [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/dpo_with_trl.ipynb) |
+| | RLVR (GRPO) | [TRL (LFM3)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_grpo_with_trl.ipynb), [TRL (LFM2.5, instruction following)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_with_trl_ifstruct.ipynb), [TRL (LFM2.5, verifiable tasks)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_for_verifiable_tasks.ipynb), [Unsloth (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_with_unsloth.ipynb) |
+| | Antidoom | [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/antidoom_with_trl.ipynb) |
+| **Vision** | SFT | [TRL (LFM3)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_vl_sft_with_trl.ipynb), [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_vision_language_model_with_trl.ipynb), [Unsloth (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_vision_language_model_with_unsloth.ipynb), [Halo (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_vision_language_model_with_halo.ipynb) |
+| | RLVR (GRPO) | [TRL (LFM3)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_vl_grpo_with_trl.ipynb) |
+| **Audio** | SFT | [Transformers (LFM3, voice commands)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_audio_sft_with_transformers.ipynb), [Transformers (LFM3, new voice)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_audio_tts_sft_with_transformers.ipynb) |
+| **Omni** | SFT | [Transformers (LFM3, voice commands)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_omni_sft_with_transformers.ipynb), [Transformers (LFM3, spoken image Q&A)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_omni_vqa_sft_with_transformers.ipynb) |
+| **Decision** | SFT | [TRL (d1)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_decision_models_with_trl.ipynb), [Unsloth (d1)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_decision_models_with_unsloth.ipynb) |
+| **MoE** | SFT | [Halo (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_moe_with_halo.ipynb) |
 
 ## Troubleshooting
 

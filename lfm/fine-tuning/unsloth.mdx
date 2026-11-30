@@ -125,7 +125,7 @@ print(tokenizer.decode(answer, skip_special_tokens=True))
 
 - **Target modules**: LFM2.5 names its layers differently from other model families. Adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `out_proj`), the gated short convolutions (`in_proj`), and the MLP (`w1`, `w2`, `w3`). For rank and alpha, see [Choose the technique](/lfm/fine-tuning/overview#choose-the-technique).
 - **Learning rate**: `2e-4` is a good start for LoRA. Lower it for long runs or if the loss spikes.
-- **Chat template**: let the tokenizer apply the model's chat template, and don't add special tokens to your data yourself. To train on the answers only, Unsloth's `train_on_responses_only` masks the user turns; the [SFT notebook](/lfm/fine-tuning/notebooks/unsloth-sft) shows it.
+- **Chat template**: let the tokenizer apply the model's chat template, and don't add special tokens to your data yourself. To train on the answers only, Unsloth's `train_on_responses_only` masks the user turns; the [SFT notebook](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_with_unsloth.ipynb) shows it.
 - **`max_seq_length`**: set it to the longest sequence you expect. Unsloth allocates memory for it in advance.
 - **Batch size**: Unsloth's lower memory use leaves room for larger batches. Raise the batch size until the GPU is full.
 
@@ -146,7 +146,7 @@ model.save_pretrained_gguf(
 # )
 ```
 
-For MLX, ONNX, and serving the merged model, see [Export and deploy](/lfm/fine-tuning/after-training/export-and-deploy).
+For MLX, ONNX, and serving the merged model, see [Export and deploy](/lfm/fine-tuning/overview#step-4-export-and-deploy).
 
 ## Cookbook notebooks
 

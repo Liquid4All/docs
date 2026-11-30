@@ -375,9 +375,9 @@ print(f"Accuracy after:  {accuracy_after:.1%}")
 
 ### Step 6: Save and merge the model
 
-Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one, and you can [export it](/lfm/fine-tuning/after-training/export-and-deploy) for deployment.
+Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one, and you can [export it](/lfm/fine-tuning/overview#step-4-export-and-deploy) for deployment.
 
-You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. Formats like GGUF expect a single set of weights, so merge for those. See [Keep the adapter or merge it](/lfm/fine-tuning/after-training/export-and-deploy#keep-the-adapter-or-merge-it).
+You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. Formats like GGUF expect a single set of weights, so merge for those. See [Export and deploy](/lfm/fine-tuning/overview#step-4-export-and-deploy).
 
 ```python
 model.save_pretrained("./omni-qa-model-lora")
@@ -393,20 +393,20 @@ print(f"Merged model saved to: {output_dir}")
 # processor.push_to_hub("your-username/omni-qa-model")
 ```
 
-To run the fine-tuned model, load the merged folder with `from_pretrained` and `trust_remote_code=True` like the original model, or [export and deploy it](/lfm/fine-tuning/after-training/export-and-deploy).
+To run the fine-tuned model, load the merged folder with `from_pretrained` and `trust_remote_code=True` like the original model, or [export and deploy it](/lfm/fine-tuning/overview#step-4-export-and-deploy).
 
 ## Next steps
 
 - **Real recordings**: synthetic questions are a quick way to bootstrap. Mix in recordings from your users' microphones for robustness to accents and noise.
-- **Spoken answers**: to train the model to answer in speech, put the answer audio in the assistant turn. [Audio: New voice](/lfm/fine-tuning/notebooks/audio-new-voice) shows how to build speech targets.
+- **Spoken answers**: to train the model to answer in speech, put the answer audio in the assistant turn. [Audio: New voice](/lfm/fine-tuning/model-type/audio-new-voice) shows how to build speech targets.
 
 <CardGroup cols={2}>
 
-<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/after-training/export-and-deploy">
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
   Convert the merged model for deployment.
 </Card>
 
-<Card title="Omni: Voice commands" icon="microphone" iconType="light" href="/lfm/fine-tuning/notebooks/omni-voice-commands">
+<Card title="Omni: Voice commands" icon="microphone" iconType="light" href="/lfm/fine-tuning/model-type/omni-voice-commands">
   Map spoken commands to function calls.
 </Card>
 

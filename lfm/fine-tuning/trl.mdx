@@ -5,7 +5,7 @@ description: "Fine-tune LFM models with TRL: install the tested versions, run a 
 
 [TRL](https://huggingface.co/docs/trl) is Hugging Face's training library, with trainers for supervised fine-tuning, preference optimization, and reinforcement learning. **Use TRL when** you fine-tune LFM3 text or vision models: every LFM3 technique guide in these docs uses it.
 
-LFM3 audio and omni models train with Transformers directly instead; see the [audio](/lfm/fine-tuning/notebooks/audio-voice-commands) and [omni](/lfm/fine-tuning/notebooks/omni-voice-commands) guides.
+LFM3 audio and omni models train with Transformers directly instead; see the [audio](/lfm/fine-tuning/model-type/audio-voice-commands) and [omni](/lfm/fine-tuning/model-type/omni-voice-commands) guides.
 
 ## Install
 
@@ -118,12 +118,12 @@ A finite loss and a saved adapter show that training runs, not that the model go
 - **Length and learning rate**: choose the sequence length, batching, training duration, and learning rate for the task and your GPU memory. Reasoning traces count toward the sequence length.
 - **Chat template and tool calls**: keep the checkpoint's chat template, tool-call format, and reasoning behavior in the training data. LFM3 writes tool calls in XML; LFM2 and LFM2.5 use their earlier formats.
 - **Older models**: keep LFM2 or LFM2.5 when a smaller footprint, a larger MoE, Japanese specialization, or an existing deployment is the reason to choose them. Use their own chat templates and module names, and follow the [migration guide](/guides/migration-guide#fine-tuning) for adapters and training formats. A working LFM3 run doesn't certify every older model or training method.
-- **Vision, audio, and omni**: multimodal training needs a processor, a data collator for the modality, and a compatible trainer, so the text quickstart isn't a recipe for them. Start from the [By modality](/lfm/fine-tuning/notebooks/vision-sft) guides and the model's [training path](/lfm/models/complete-library#complete-model-matrix). Audio and omni models still load custom code with `trust_remote_code=True`; review it before you enable it.
+- **Vision, audio, and omni**: multimodal training needs a processor, a data collator for the modality, and a compatible trainer, so the text quickstart isn't a recipe for them. Start from the [By modality](/lfm/fine-tuning/model-type/vision-sft) guides and the model's [training path](/lfm/models/complete-library#complete-model-matrix). Audio and omni models still load custom code with `trust_remote_code=True`; review it before you enable it.
 - **Preference and RL training**: [DPO](https://huggingface.co/docs/trl/dpo_trainer) trains on preference pairs rather than conversations, and [GRPO](https://huggingface.co/docs/trl/grpo_trainer) also needs a verifiable reward and a generation backend that supports the model. Check architecture support in both the trainer and the generation engine before you reuse an older recipe.
 
 ## Export
 
-Merge the adapter into the 16-bit base model for runtimes that expect a single set of weights, such as GGUF, MLX, or ONNX, and save the tokenizer with it. See [Export and deploy](/lfm/fine-tuning/after-training/export-and-deploy) and [Step 4 of the overview](/lfm/fine-tuning/overview#step-4-export-and-deploy) for each runtime.
+Merge the adapter into the 16-bit base model for runtimes that expect a single set of weights, such as GGUF, MLX, or ONNX, and save the tokenizer with it. See [Export and deploy](/lfm/fine-tuning/overview#step-4-export-and-deploy) for runtime options.
 
 ## Cookbook notebooks
 

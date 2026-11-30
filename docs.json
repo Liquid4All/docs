@@ -173,16 +173,15 @@
                 "icon": {"name": "cubes", "style": "light"},
                 "expanded": false,
                 "pages": [
-                  "lfm/fine-tuning/notebooks/vision-sft",
-                  "lfm/fine-tuning/notebooks/vision-rlvr",
-                  "lfm/fine-tuning/notebooks/audio-voice-commands",
-                  "lfm/fine-tuning/notebooks/audio-new-voice",
-                  "lfm/fine-tuning/notebooks/omni-voice-commands",
-                  "lfm/fine-tuning/notebooks/omni-image-qa",
-                  "lfm/fine-tuning/notebooks/decision-sft"
+                  "lfm/fine-tuning/model-type/vision-sft",
+                  "lfm/fine-tuning/model-type/vision-rlvr",
+                  "lfm/fine-tuning/model-type/audio-voice-commands",
+                  "lfm/fine-tuning/model-type/audio-new-voice",
+                  "lfm/fine-tuning/model-type/omni-voice-commands",
+                  "lfm/fine-tuning/model-type/omni-image-qa",
+                  "lfm/fine-tuning/model-type/decision-sft"
                 ]
               },
-              "lfm/fine-tuning/after-training/export-and-deploy",
               {
                 "group": "Fine-tuning frameworks",
                 "icon": {"name": "sliders", "style": "light"},
