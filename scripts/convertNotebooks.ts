@@ -72,13 +72,13 @@ const PAGES: Page[] = [
   },
   {
     notebook: 'lfm3_dpo_with_trl',
-    out: 'lfm/fine-tuning/techniques/dpo',
+    out: 'lfm/fine-tuning/techniques/preference-tuning',
     title: 'Preference optimization',
     description: "Train a text LFM with DPO to answer only from retrieved documents, and to say when the answer isn't there.",
   },
   {
     notebook: 'lfm3_grpo_with_trl',
-    out: 'lfm/fine-tuning/techniques/grpo',
+    out: 'lfm/fine-tuning/techniques/verifiable-rewards',
     title: 'Reinforcement learning from verifiable rewards (RLVR)',
     sidebarTitle: 'Reinforcement learning (RLVR)',
     description: 'Train a text LFM with GRPO to pick the right tools for a phone assistant, scored by verifiable rewards.',

@@ -14,11 +14,11 @@ description: "Fine-tune LFM vision language models (VLMs) on images with reinfor
 
 **Reinforcement learning from verifiable rewards (RLVR)** trains a vision model on its own answers to pictures: the model writes several answers to each picture, a check in code scores them, and training makes the better answers more likely. It needs no example answers to imitate, only a way to score an answer. **Use RLVR when** you can check an answer to a picture automatically, such as a transcription you can compare with a reference, but writing out good answers and their reasoning is hard.
 
-For how RLVR and its most common algorithm, GRPO, work, see [Reinforcement learning (RLVR)](/lfm/fine-tuning/techniques/grpo).
+For how RLVR and its most common algorithm, GRPO, work, see [Reinforcement learning (RLVR)](/lfm/fine-tuning/techniques/verifiable-rewards).
 
 Compared with RLVR on a text model, each prompt holds an image, a processor turns it into vision tokens, and the rewards check what the model read from the image. The training usually leaves the vision encoder frozen and adapts only the language model.
 
-## Fine-tune a vision LFM with GRPO
+## Fine-tune a vision LFM with RLVR
 
 This guide trains a vision model to turn pictures of math formulas into LaTeX, in a single `$$ ... $$` block. It trains with Group Relative Policy Optimization (GRPO) from [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-the-technique), with two rewards: one for the format of the answer, and one for how close the LaTeX is to the reference. The model keeps thinking on: it reasons before it answers, and the training also keeps its reasoning short. The guide measures the format rate, exact match, similarity, and output length before and after training, on formulas the model never saw.
 
@@ -92,7 +92,7 @@ model = AutoModelForImageTextToText.from_pretrained(
 )
 ```
 
-### Step 2: Prepare and format the image dataset for GRPO
+### Step 2: Prepare and format the image dataset for RLVR
 
 GRPO needs prompts and the data to check each answer, not written answers. For the format and how to build your own, see the Vision tab in [Prompt-only datasets (GRPO)](/lfm/fine-tuning/datasets#prompt-only-datasets-grpo).
 
@@ -292,7 +292,7 @@ baseline = evaluate(model)
 show(baseline, "Before training")
 ```
 
-### Step 4: Train the vision model with GRPO
+### Step 4: Train the vision model with RLVR
 
 Training takes two parts: the LoRA adapter and the GRPO configuration, which uses the two rewards from Step 2. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
@@ -458,7 +458,7 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
   Convert the merged model to GGUF, MLX, or ONNX.
 </Card>
 
-<Card title="Verifiable rewards (RLVR)" icon="check-double" iconType="light" href="/lfm/fine-tuning/techniques/grpo">
+<Card title="Verifiable rewards (RLVR)" icon="check-double" iconType="light" href="/lfm/fine-tuning/techniques/verifiable-rewards">
   How RLVR and GRPO work, on a text model.
 </Card>
 

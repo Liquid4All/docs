@@ -159,19 +159,19 @@
               {
                 "group": "Fine-tuning techniques",
                 "icon": {"name": "graduation-cap", "style": "light"},
-                "expanded": true,
+                "expanded": false,
                 "pages": [
                   "lfm/fine-tuning/techniques/cpt",
                   "lfm/fine-tuning/techniques/sft",
-                  "lfm/fine-tuning/techniques/dpo",
-                  "lfm/fine-tuning/techniques/grpo",
+                  "lfm/fine-tuning/techniques/preference-tuning",
+                  "lfm/fine-tuning/techniques/verifiable-rewards",
                   "lfm/fine-tuning/techniques/antidoom"
                 ]
               },
               {
                 "group": "By model type",
                 "icon": {"name": "cubes", "style": "light"},
-                "expanded": true,
+                "expanded": false,
                 "pages": [
                   "lfm/fine-tuning/notebooks/vision-sft",
                   "lfm/fine-tuning/notebooks/vision-rlvr",

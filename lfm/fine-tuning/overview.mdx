@@ -57,11 +57,11 @@ Fine-tuning updates a model's weights on examples of your task so it follows you
     <div className="ft-flow-stage">
       <span className="ft-flow-label">Stage 3: Refine the answers</span>
       <div className="ft-flow-trio">
-        <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/dpo">
+        <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/preference-tuning">
           <span className="ft-flow-title">Preference tuning</span>
           <span className="ft-flow-sub">To shape style and tone</span>
         </a>
-        <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/grpo">
+        <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/verifiable-rewards">
           <span className="ft-flow-title">Verifiable rewards (RLVR)</span>
           <span className="ft-flow-sub">When answers can be checked automatically</span>
         </a>
@@ -126,8 +126,8 @@ Pick the technique that matches what you need the model to learn:
 |---|---|---|
 | [Continued pre-training (CPT)](/lfm/fine-tuning/techniques/cpt) | The model needs a new domain or language | [Raw text](/lfm/fine-tuning/datasets#continued-pre-training-datasets-cpt) |
 | [Supervised fine-tuning (SFT)](/lfm/fine-tuning/techniques/sft) | The model needs to learn a task and output format | [Prompts with expected answers](/lfm/fine-tuning/datasets#instruction-datasets-sft) |
-| [Preference tuning](/lfm/fine-tuning/techniques/dpo) | You want to shape style, tone, or specific behaviors (e.g., DPO) | [Prompts with chosen and rejected answers](/lfm/fine-tuning/datasets#preference-datasets-dpo) |
-| [Verifiable rewards (RLVR)](/lfm/fine-tuning/techniques/grpo) | You can score answers automatically (trained with TRL's GRPO trainer) | [Prompts and a reward function](/lfm/fine-tuning/datasets#prompt-only-datasets-grpo) |
+| [Preference tuning](/lfm/fine-tuning/techniques/preference-tuning) | You want to shape style, tone, or specific behaviors (e.g., DPO) | [Prompts with chosen and rejected answers](/lfm/fine-tuning/datasets#preference-datasets-dpo) |
+| [Verifiable rewards (RLVR)](/lfm/fine-tuning/techniques/verifiable-rewards) | You can score answers automatically (trained with TRL's GRPO trainer) | [Prompts and a reward function](/lfm/fine-tuning/datasets#prompt-only-datasets-grpo) |
 | [Antidoom](/lfm/fine-tuning/techniques/antidoom) | A reasoning model repeats itself until the context runs out | Prompts (builds preference pairs from model outputs) |
 
 Each technique trains with LoRA, QLoRA, or full fine-tuning:
@@ -209,8 +209,8 @@ Pick a walkthrough or [cookbook notebook](https://github.com/Liquid4All/cookbook
 |---|---|---|
 | **Text** | CPT | [TRL (LFM3)](/lfm/fine-tuning/techniques/cpt), [Unsloth (LFM2.5, text completion)](/lfm/fine-tuning/notebooks/unsloth-cpt-text-completion), [Unsloth (LFM2.5, translation)](/lfm/fine-tuning/notebooks/unsloth-cpt-translation) |
 | | SFT | [TRL (LFM3)](/lfm/fine-tuning/techniques/sft), [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_with_trl.ipynb), [Unsloth (LFM2.5)](/lfm/fine-tuning/notebooks/unsloth-sft) |
-| | DPO | [TRL (LFM3)](/lfm/fine-tuning/techniques/dpo), [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/dpo_with_trl.ipynb) |
-| | RLVR (GRPO) | [TRL (LFM3)](/lfm/fine-tuning/techniques/grpo), [TRL (LFM2.5, instruction following)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_with_trl_ifstruct.ipynb), [TRL (LFM2.5, verifiable tasks)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_for_verifiable_tasks.ipynb), [Unsloth (LFM2.5)](/lfm/fine-tuning/notebooks/unsloth-grpo) |
+| | DPO | [TRL (LFM3)](/lfm/fine-tuning/techniques/preference-tuning), [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/dpo_with_trl.ipynb) |
+| | RLVR (GRPO) | [TRL (LFM3)](/lfm/fine-tuning/techniques/verifiable-rewards), [TRL (LFM2.5, instruction following)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_with_trl_ifstruct.ipynb), [TRL (LFM2.5, verifiable tasks)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_for_verifiable_tasks.ipynb), [Unsloth (LFM2.5)](/lfm/fine-tuning/notebooks/unsloth-grpo) |
 | | Antidoom | [TRL (LFM2.5)](/lfm/fine-tuning/techniques/antidoom) |
 | **Vision** | SFT | [TRL (LFM3)](/lfm/fine-tuning/notebooks/vision-sft), [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_vision_language_model_with_trl.ipynb), [Unsloth (LFM2.5)](/lfm/fine-tuning/notebooks/unsloth-vision-sft), [Halo (LFM2.5)](/lfm/fine-tuning/notebooks/halo-vision-sft) |
 | | RLVR (GRPO) | [TRL (LFM3)](/lfm/fine-tuning/notebooks/vision-rlvr) |

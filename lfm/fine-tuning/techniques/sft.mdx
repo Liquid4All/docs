@@ -13,7 +13,7 @@ description: "Fine-tune LFM models on your own examples with supervised fine-tun
 
 **Supervised fine-tuning (SFT)** teaches a model a task from examples of the inputs it will get and the outputs you want. **Use SFT when** you want to teach an output format, a tone, or what the model should and shouldn't do, such as admitting that information is missing instead of guessing. It's also how you train a small model on answers written by a larger one. SFT is the training stage most fine-tuning runs need, and often the only one.
 
-SFT alone isn't enough when the model lacks the domain or language (run [continued pre-training](/lfm/fine-tuning/techniques/cpt) first), when the facts change (keep retrieval in place), or when you need to rule out a specific bad answer (follow up with [preference optimization](/lfm/fine-tuning/techniques/dpo) or [reinforcement learning](/lfm/fine-tuning/techniques/grpo)).
+SFT alone isn't enough when the model lacks the domain or language (run [continued pre-training](/lfm/fine-tuning/techniques/cpt) first), when the facts change (keep retrieval in place), or when you need to rule out a specific bad answer (follow up with [preference optimization](/lfm/fine-tuning/techniques/preference-tuning) or [reinforcement learning](/lfm/fine-tuning/techniques/verifiable-rewards)).
 
 ## How supervised fine-tuning works
 
@@ -543,11 +543,11 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
   Convert the merged model to GGUF, MLX, or ONNX.
 </Card>
 
-<Card title="Preference tuning" icon="scale-balanced" iconType="light" href="/lfm/fine-tuning/techniques/dpo">
+<Card title="Preference tuning" icon="scale-balanced" iconType="light" href="/lfm/fine-tuning/techniques/preference-tuning">
   Refine the answers with chosen and rejected pairs.
 </Card>
 
-<Card title="Verifiable rewards (RLVR)" icon="check-double" iconType="light" href="/lfm/fine-tuning/techniques/grpo">
+<Card title="Verifiable rewards (RLVR)" icon="check-double" iconType="light" href="/lfm/fine-tuning/techniques/verifiable-rewards">
   Refine the answers with rewards you can check in code.
 </Card>
 

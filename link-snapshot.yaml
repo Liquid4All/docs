@@ -180,9 +180,9 @@ active:
   - /lfm/fine-tuning/overview
   - /lfm/fine-tuning/techniques/antidoom
   - /lfm/fine-tuning/techniques/cpt
-  - /lfm/fine-tuning/techniques/dpo
-  - /lfm/fine-tuning/techniques/grpo
+  - /lfm/fine-tuning/techniques/preference-tuning
   - /lfm/fine-tuning/techniques/sft
+  - /lfm/fine-tuning/techniques/verifiable-rewards
   - /lfm/fine-tuning/trl
   - /lfm/fine-tuning/unsloth
   - /lfm/frameworks/leap

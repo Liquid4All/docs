@@ -14,7 +14,7 @@ description: "Fine-tune LFM models to answer only from retrieved documents with 
 
 **Preference optimization** trains a model on pairs of answers to the same prompt, a better one and a worse one, so that it learns what to avoid as well as what to do. **Use preference optimization when** the behavior you want is easier to judge than to write down, such as tone, length, safety, or answering only from the given documents, or when the model keeps making a specific mistake.
 
-Preference optimization refines answers the model can already produce, so it usually comes after [supervised fine-tuning](/lfm/fine-tuning/techniques/sft). Don't use it to teach a task the model can't do at all: run SFT first. When you can check the answers in code, [reinforcement learning](/lfm/fine-tuning/techniques/grpo) is an alternative.
+Preference optimization refines answers the model can already produce, so it usually comes after [supervised fine-tuning](/lfm/fine-tuning/techniques/sft). Don't use it to teach a task the model can't do at all: run SFT first. When you can check the answers in code, [reinforcement learning](/lfm/fine-tuning/techniques/verifiable-rewards) is an alternative.
 
 ## How preference optimization works
 
@@ -473,7 +473,7 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
 
 <CardGroup cols={2}>
 
-<Card title="Verifiable rewards (RLVR)" icon="check-double" iconType="light" href="/lfm/fine-tuning/techniques/grpo">
+<Card title="Verifiable rewards (RLVR)" icon="check-double" iconType="light" href="/lfm/fine-tuning/techniques/verifiable-rewards">
   Refine the answers with rewards you can check in code.
 </Card>
 

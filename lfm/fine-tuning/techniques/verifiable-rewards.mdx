@@ -14,7 +14,7 @@ description: "Fine-tune LFM models with reinforcement learning from verifiable r
 
 **Reinforcement learning from verifiable rewards (RLVR)** trains a model on its own answers, scored by a check in code instead of by written examples. **Use RLVR when** you can check an answer automatically but writing out good answers is hard or expensive: tool calls compared with known calls, math with a known result, code that must pass tests, or output that must follow a format. The training data only needs prompts and whatever the check needs, not full demonstrations.
 
-RLVR only reinforces what the model already does some of the time, so run [supervised fine-tuning](/lfm/fine-tuning/techniques/sft) first when the model almost never gets the task right. It also costs more per prompt than SFT, because every training step generates several answers for each prompt. For behavior that is easier to judge than to check in code, such as tone, use [preference optimization](/lfm/fine-tuning/techniques/dpo).
+RLVR only reinforces what the model already does some of the time, so run [supervised fine-tuning](/lfm/fine-tuning/techniques/sft) first when the model almost never gets the task right. It also costs more per prompt than SFT, because every training step generates several answers for each prompt. For behavior that is easier to judge than to check in code, such as tone, use [preference optimization](/lfm/fine-tuning/techniques/preference-tuning).
 
 ## How reinforcement learning from verifiable rewards works
 
@@ -55,7 +55,7 @@ Group Relative Policy Optimization (GRPO) is the most common RLVR algorithm. For
 
 Because the baseline is the group itself, GRPO needs no separate value model, which older methods like PPO train alongside the model. A small penalty keeps the trained model close to the original one. When every answer in a group gets the same reward, there's nothing to compare, so a good reward also tells partly right answers apart.
 
-## Fine-tune LFM with GRPO
+## Fine-tune LFM with RLVR
 
 This guide trains a model as a phone assistant that picks among 108 tools: calendar, alarms, messages, email, maps, music, settings, smart home, payments, and more. For every request, the model has to pick the right tools among many lookalikes (a text message or a chat message? a timer or a sleep timer?), fill their arguments correctly, ask for missing details, and answer directly when no tool applies.
 
@@ -124,7 +124,7 @@ model = AutoModelForCausalLM.from_pretrained(
 )
 ```
 
-### Step 2: Prepare and format the dataset for GRPO
+### Step 2: Prepare and format the dataset for RLVR
 
 GRPO needs prompts and the data to check each answer, not written answers. For the format and how to build your own, see [Prompt-only datasets (GRPO)](/lfm/fine-tuning/datasets#prompt-only-datasets-grpo).
 
@@ -480,7 +480,10 @@ def evaluate(model, split, n=200, batch_size=8):
             add_special_tokens=False,
         ).to(model.device)
         outputs = model.generate(
-            **inputs, max_new_tokens=512, do_sample=False
+            **inputs,
+            max_new_tokens=512,
+            do_sample=False,
+            repetition_penalty=1.1,
         )
         prompt_length = inputs["input_ids"].shape[1]
         answers = outputs[:, prompt_length:]
@@ -516,7 +519,7 @@ baseline = {
 show(baseline, "Before training")
 ```
 
-### Step 4: Train the model with GRPO
+### Step 4: Train the model with RLVR
 
 Training takes four parts: the reward function, a balanced training set, the LoRA adapter, and the GRPO configuration. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
@@ -668,7 +671,10 @@ def answer(model, example):
         prompt, return_tensors="pt", add_special_tokens=False
     ).to(model.device)
     outputs = model.generate(
-        **inputs, max_new_tokens=512, do_sample=False
+        **inputs,
+        max_new_tokens=512,
+        do_sample=False,
+        repetition_penalty=1.1,
     )
 
     prompt_length = inputs["input_ids"].shape[1]
@@ -766,7 +772,7 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
   Teach the task from examples before RL.
 </Card>
 
-<Card title="Preference tuning" icon="scale-balanced" iconType="light" href="/lfm/fine-tuning/techniques/dpo">
+<Card title="Preference tuning" icon="scale-balanced" iconType="light" href="/lfm/fine-tuning/techniques/preference-tuning">
   Refine the answers with chosen and rejected pairs.
 </Card>
 
