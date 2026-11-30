@@ -115,9 +115,9 @@ model = AutoModelForCausalLM.from_pretrained(
 )
 ```
 
-### Step 2: Detect doom loops
+### Step 2: Prepare and format the dataset for Antidoom
 
-The pipeline uses a fingerprint-based repetition detector, adapted from [`antidoom/repetition.py`](https://github.com/Liquid4All/antidoom/blob/main/src/antidoom/repetition.py). It slides a small fingerprint window across the text, and when it finds two matching fingerprints, it checks whether the gap between them is a repeating period. The data generation in Step 3 and the evaluation in Step 5 both use it.
+Antidoom builds its training data from the model's own loops, so the first piece is a detector. The pipeline uses a fingerprint-based repetition detector, adapted from [`antidoom/repetition.py`](https://github.com/Liquid4All/antidoom/blob/main/src/antidoom/repetition.py). It slides a small fingerprint window across the text, and when it finds two matching fingerprints, it checks whether the gap between them is a repeating period. Option B below uses it to find loops in the model's generations, and the evaluations in Step 3 and Step 5 use it to count them.
 
 ```python
 # Adapted from repetition.py in the Antidoom repository
@@ -227,8 +227,6 @@ clean_output = (
 found, _ = find_inner_repetition(clean_output)
 print(f"\nClean output — doom loop detected: {found}")
 ```
-
-### Step 3: Prepare and format the dataset for Antidoom
 
 Each FTPO example holds the prompt and the generation up to the loop (`prompt_ids`), the looping token (`rejected_token_id`), and the alternatives (`chosen_ids`). The pairs come from the model's own generations, so you don't label anything: the run reported on this page trained on 5,000 samples. There are two ways to get this data:
 
@@ -393,9 +391,51 @@ print(f"   Chosen IDs: {sample['chosen_ids']}")
 print(f"   Rejected Token ID: {sample['rejected_token_id']}")
 ```
 
+### Step 3: Evaluate the base model
+
+Generate an answer to a few evaluation prompts with greedy decoding, and check each answer for a doom loop. The base model should loop on most prompts. The evaluation uses three prompts to keep it fast; raise `NUM_EVAL` for a more reliable doom-loop rate.
+
+```python
+from tqdm.auto import tqdm
+
+NUM_EVAL = 3
+eval_prompts = [
+    row["full_prompt"]
+    for row in eval_dataset_ftpo.select(range(NUM_EVAL))
+]
+
+@torch.no_grad()
+def check_doom_loops(model, prompts, desc):
+    """Generate an answer per prompt and detect doom loops in it."""
+    results = []
+    for prompt in tqdm(prompts, desc=desc):
+        inputs = tokenizer(prompt, return_tensors="pt")
+        input_ids = inputs.input_ids.to(model.device)
+        output = model.generate(
+            input_ids, max_new_tokens=4000, do_sample=False
+        )
+        prompt_length = input_ids.shape[1]
+        text = tokenizer.decode(
+            output[0][prompt_length:], skip_special_tokens=True
+        )
+        found, hit = find_inner_repetition(text)
+        results.append(
+            {
+                "text": text,
+                "doom": found,
+                "snippet": hit.snippet if found else None,
+            }
+        )
+    return results
+
+before_results = check_doom_loops(model, eval_prompts, "Base model")
+before_doom = sum(r["doom"] for r in before_results)
+print(f"Base model: {before_doom}/{NUM_EVAL} doom loops")
+```
+
 ### Step 4: Train the model with Antidoom
 
-FTPO is a preference method like [DPO](/lfm/fine-tuning/techniques/dpo): it learns from chosen and rejected outputs, measured against a frozen reference model. It differs in four ways:
+FTPO is a preference method like [DPO](/lfm/fine-tuning/techniques/preference-tuning): it learns from chosen and rejected outputs, measured against a frozen reference model. It differs in four ways:
 
 - **Single-token loss**: instead of comparing full sequences, FTPO trains only the one position where the loop starts.
 - **Multiple chosen tokens**: each example has up to 20 alternatives, and the model learns to prefer any of them over the looping token. Once an alternative wins by a comfortable margin, a soft margin clip turns its gradient off.
@@ -689,17 +729,17 @@ class FTPOTrainer(DPOTrainer):
         return dataset
 ```
 
-The [Antidoom blog post](https://www.liquid.ai/blog/antidoom) and the [Antidoom repository](https://github.com/Liquid4All/antidoom) recommend these settings:
+The FTPO settings that matter most:
 
-- **One epoch with LoRA**, at a high rank of 128 to 256.
-- **Target modules**: all attention and MLP projections, plus `lm_head`.
-- **Learning rate** between about 4e-6 and 2e-5.
-- **Early stopping on `chosen_win`** at around 0.35. Training longer tends to degrade the model.
-- **Several rounds**: a first round can expose new loop points, so generating new pairs from the trained model and training again can help.
+- `r=256` and `lora_alpha=128`: FTPO needs enough capacity to redistribute probability mass at the target position. The [Antidoom blog post](https://www.liquid.ai/blog/antidoom) and the [Antidoom repository](https://github.com/Liquid4All/antidoom) recommend a rank of 128 to 256.
+- `target_modules`: the attention, MLP, and short-convolution projections plus `lm_head`. The recommendation is all attention and MLP projections plus `lm_head`.
+- `learning_rate=1.5e-5`: within the recommended range of about 4e-6 to 2e-5.
+- `num_train_epochs=1`: one epoch with LoRA, as recommended. The blog post also recommends early stopping on `chosen_win` at around 0.35, because training longer tends to degrade the model. This guide trains for the full epoch, without early stopping.
+- `per_device_train_batch_size=4` and `gradient_accumulation_steps=4`: each example trains only a single token position, so the gradients are less noisy, and FTPO uses a larger effective batch of 16 and larger steps.
 
-This guide follows most of these settings: one epoch, `r=256`, a learning rate of 1.5e-5, and LoRA on the attention, MLP, and short-convolution projections plus `lm_head`. It runs one round and trains for the full epoch, without early stopping.
+These values match the [Antidoom default config](https://github.com/Liquid4All/antidoom/blob/main/configs/default.yaml). The blog post and the repository also suggest several rounds: a first round can expose new loop points, so generating new pairs from the trained model and training again can help. This guide runs one round.
 
-Next, configure the LoRA adapter. The rest of the model's weights stay frozen. FTPO uses a high rank (`r=256`) because it needs enough capacity to redistribute probability mass at the target position. These values match the [Antidoom default config](https://github.com/Liquid4All/antidoom/blob/main/configs/default.yaml).
+Configure the LoRA adapter. The rest of the model's weights stay frozen.
 
 ```python
 from peft import LoraConfig, get_peft_model, TaskType
@@ -727,7 +767,7 @@ lora_model.print_trainable_parameters()
 
 To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
-Then configure `DPOConfig` and create the `FTPOTrainer`. Because each example trains only a single token position, the gradients are less noisy, so FTPO uses a larger effective batch (4 × 4 gradient accumulation) and larger steps. These values also come from the [Antidoom default config](https://github.com/Liquid4All/antidoom/blob/main/configs/default.yaml).
+Then configure `DPOConfig` and create the `FTPOTrainer`:
 
 ```python
 from trl import DPOConfig
@@ -774,70 +814,18 @@ The trainer logs FTPO metrics at every step (`logging_steps=1`). The most useful
 
 ### Step 5: Evaluate the fine-tuned model
 
-Generate answers for a few evaluation prompts with greedy decoding, and compare the base model (LoRA disabled) with the FTPO-trained model (LoRA enabled). The base model should loop on most prompts, while the trained model should break out of the loops. The comparison uses three prompts to keep it fast; raise `NUM_EVAL` for a more reliable doom-loop rate.
+Run the same check on the FTPO-trained model, and compare it with the base model from Step 3. The trained model should break out of the loops.
 
 {/* TODO: add a before/after table (doom-loop rate of the base and FTPO-trained model) once the notebook has run. */}
 
 ```python
-from tqdm.auto import tqdm
 from IPython.display import Markdown, display
 
-# Before/after comparison
-NUM_EVAL = 3
-eval_prompts = [
-    row["full_prompt"]
-    for row in eval_dataset_ftpo.select(range(NUM_EVAL))
-]
-
-# Pass 1: Base model (disable LoRA adapter)
-before_results = []
-lora_model.disable_adapter_layers()
-for prompt in tqdm(eval_prompts, desc="Base model"):
-    inputs = tokenizer(prompt, return_tensors="pt")
-    input_ids = inputs.input_ids.to(lora_model.device)
-    with torch.no_grad():
-        output = lora_model.generate(
-            input_ids, max_new_tokens=4000, do_sample=False
-        )
-    prompt_length = input_ids.shape[1]
-    text = tokenizer.decode(
-        output[0][prompt_length:], skip_special_tokens=True
-    )
-    found, hit = find_inner_repetition(text)
-    before_results.append(
-        {
-            "text": text,
-            "doom": found,
-            "snippet": hit.snippet if found else None,
-        }
-    )
-lora_model.enable_adapter_layers()
-
-# Pass 2: FTPO-trained model (LoRA enabled)
-after_results = []
-for prompt in tqdm(eval_prompts, desc="FTPO model"):
-    inputs = tokenizer(prompt, return_tensors="pt")
-    input_ids = inputs.input_ids.to(lora_model.device)
-    with torch.no_grad():
-        output = lora_model.generate(
-            input_ids, max_new_tokens=4000, do_sample=False
-        )
-    prompt_length = input_ids.shape[1]
-    text = tokenizer.decode(
-        output[0][prompt_length:], skip_special_tokens=True
-    )
-    found, hit = find_inner_repetition(text)
-    after_results.append(
-        {
-            "text": text,
-            "doom": found,
-            "snippet": hit.snippet if found else None,
-        }
-    )
-
-# Summary table
-before_doom = sum(r["doom"] for r in before_results)
+after_results = check_doom_loops(
+    lora_model, eval_prompts, "FTPO model"
+)
 after_doom = sum(r["doom"] for r in after_results)
+print(f"FTPO model: {after_doom}/{NUM_EVAL} doom loops")
 
 rows = []
 for i in range(NUM_EVAL):
@@ -850,7 +838,7 @@ for i in range(NUM_EVAL):
 
 table = "\n".join(
     [
-        f"| # | Prompt | Before (base) | After (FTPO) |",
+        "| # | Prompt | Before (base) | After (FTPO) |",
         "|---|--------|---------------|--------------|",
     ]
     + rows
@@ -881,17 +869,11 @@ print(f"Merged model saved to: {output_dir}")
 
 To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [deploy it](/deployment/overview) with llama.cpp, MLX, or vLLM.
 
-## References
-
-- [Antidoom blog post](https://www.liquid.ai/blog/antidoom)
-- [Antidoom GitHub repository](https://github.com/Liquid4All/antidoom)
-- [FTPO / Antislop paper](https://huggingface.co/papers/2510.15061)
-- [TRL: Change the training objective](https://huggingface.co/docs/trl/main/en/customization#change-the-training-objective)
-
 ## Next steps
 
 - **Your own model**: use Option B to generate pairs from your model's own loops, then check the doom-loop rate on a larger evaluation set before and after training.
 - **Another round**: generate new pairs from the trained model to catch loop points that the first round exposed.
+- **Further reading**: the [Antidoom blog post](https://www.liquid.ai/blog/antidoom), the [Antidoom repository](https://github.com/Liquid4All/antidoom), the [FTPO / Antislop paper](https://huggingface.co/papers/2510.15061), and TRL's guide to [changing the training objective](https://huggingface.co/docs/trl/main/en/customization#change-the-training-objective).
 
 <CardGroup cols={2}>
 
@@ -899,11 +881,11 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
   Teach a task and output format from examples.
 </Card>
 
-<Card title="Preference tuning" icon="scale-balanced" iconType="light" href="/lfm/fine-tuning/techniques/dpo">
+<Card title="Preference tuning" icon="scale-balanced" iconType="light" href="/lfm/fine-tuning/techniques/preference-tuning">
   Refine the answers with chosen and rejected pairs.
 </Card>
 
-<Card title="Verifiable rewards (RLVR)" icon="check-double" iconType="light" href="/lfm/fine-tuning/techniques/grpo">
+<Card title="Verifiable rewards (RLVR)" icon="check-double" iconType="light" href="/lfm/fine-tuning/techniques/verifiable-rewards">
   Refine the answers with rewards you can check in code.
 </Card>
 
