@@ -1,6 +1,6 @@
 ---
 title: "Supervised fine-tuning (SFT) for vision models"
-sidebarTitle: "Supervised fine-tuning (SFT)"
+sidebarTitle: "Vision: SFT"
 description: "Fine-tune LFM vision language models (VLMs) on images with supervised fine-tuning (SFT): format an image-text dataset, train a LoRA adapter with TRL, evaluate it, and export it."
 ---
 
@@ -22,19 +22,12 @@ This guide trains a vision model to read photos of receipts into clean JSON that
 
 Extracting structured data from images is a typical on-device task: the photo stays on the phone, and a small model that reliably fills your schema is faster and cheaper than a large general one.
 
-Run the steps in order in the [Colab notebook](https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_vl_sft_with_trl.ipynb) or your own environment.
-
 ### Preparation
-
-<Note>
-  **Hardware**: the code runs on a single GPU. GPUs without bfloat16 support, like the T4, train in float16. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
-  {/* TODO: add the peak GPU memory printed by the training cell once the notebook has run. */}
-</Note>
 
 Install the libraries, pinned to the versions this guide was tested with. Transformers supports LFM3 natively from version 5.23.0.
 
 ```python
-!pip install -qqq --progress-bar off \
+%pip install -qqq --progress-bar off \
     "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" \
     "trl==1.16.0" "transformers==5.24.1" "peft==0.21.2" \
     "accelerate==1.15.0" "datasets==5.1.0" "huggingface-hub==2.3.0" \
@@ -43,13 +36,10 @@ Install the libraries, pinned to the versions this guide was tested with. Transf
 
 ```python
 import json
-import os
 import torch
 import transformers
 import trl
 import peft
-
-os.environ["WANDB_DISABLED"] = "true"
 
 print(f"PyTorch version: {torch.__version__}")
 print(f"Transformers version: {transformers.__version__}")
@@ -65,9 +55,16 @@ dtype = torch.bfloat16 if use_bf16 else torch.float16
 print(f"Precision: {dtype}")
 ```
 
+<Note>
+  **Hardware**: the code runs on a single GPU. GPUs without bfloat16 support, like the T4, train in float16. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
+  {/* TODO: add the peak GPU memory printed by the training cell once the notebook has run. */}
+</Note>
+
 ### Step 1: Load the vision model and processor
 
-The processor turns each picture into vision tokens, about one token per 32×32 pixels. The code limits pictures to 1280×1280 pixels (about 1,600 tokens) with the processor's `size` (`longest_edge` and `shortest_edge` are pixel counts): the text stays readable, and training and generation stay fast. Pad on the left, so that batched generation continues each prompt right where it ends.
+Load the model and its processor. Set `padding_side="left"` so batched generation continues each prompt right where it ends.
+
+The processor turns each picture into vision tokens, about one token per 32×32 pixels. The code limits pictures to 1280×1280 pixels (about 1,600 tokens) with the processor's `size` (`longest_edge` and `shortest_edge` are pixel counts): the text stays readable, and training and generation stay fast.
 
 ```python
 from transformers import (
@@ -105,7 +102,8 @@ For the image dataset format and how to build your own, see the Vision tab in [I
 ```python
 from datasets import load_dataset
 
-dataset = load_dataset("naver-clova-ix/cord-v2")
+dataset_id = "naver-clova-ix/cord-v2"
+dataset = load_dataset(dataset_id)
 print(dataset)
 
 example = dataset["train"][1]
@@ -428,7 +426,7 @@ show(baseline, "Before training")
 
 Training takes two steps: configure the LoRA adapter, then run `SFTTrainer` on the conversations. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning).
 
-In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The attention layers also have a per-head output gate, `gate_proj`; adding it to the targets is a reasonable choice. The vision encoder uses some of the same names, so the code selects the language model's layers with a regular expression and leaves the vision encoder frozen: it already sees receipts well, and the model only has to learn what to write.
+In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The vision encoder uses some of the same names, so the code selects the language model's layers with a regular expression and leaves the vision encoder frozen: it already sees receipts well, and the model only has to learn what to write.
 
 ```python
 from peft import LoraConfig
@@ -438,8 +436,7 @@ peft_config = LoraConfig(
     lora_alpha=32,
     lora_dropout=0.05,
     # Attention, gated short convolutions, and MLP of the language
-    # model. Optional: add "|gate_proj" for the per-head attention
-    # gate.
+    # model
     target_modules=(
         r".*language_model.*\."
         r"(q_proj|k_proj|v_proj|o_proj|in_proj|out_proj|w1|w2|w3)"
@@ -450,11 +447,19 @@ peft_config = LoraConfig(
 
 With `assistant_only_loss=True`, `SFTTrainer` computes the loss on the assistant message only: the model learns to write the reasoning and the JSON, not to reproduce the system prompt. The chat template marks the assistant message for TRL with `{% generation %}`.
 
+The SFT settings that matter most:
+
+- `learning_rate=2e-4`: has the biggest effect on the result. LoRA uses a learning rate roughly ten times higher than full fine-tuning; lower it if the loss spikes.
+- `num_train_epochs=2`: two passes over the training receipts. One to three epochs is typical before overfitting starts.
+- `per_device_train_batch_size=4` and `gradient_accumulation_steps=4`: gives an effective batch size of 16; lower the per-device batch size and raise accumulation if you run out of memory.
+- `max_length=None`: never cuts a conversation, so a picture's vision tokens stay whole.
+- `gradient_checkpointing=True`: recomputes activations in the backward pass, which saves memory on the long image sequences.
+
 ```python
 from trl import SFTConfig, SFTTrainer
 
 sft_config = SFTConfig(
-    output_dir="./receipt-model",
+    output_dir="./vision-sft-model",
     num_train_epochs=2,
     per_device_train_batch_size=4,
     gradient_accumulation_steps=4,  # <- effective batch size of 16
@@ -481,7 +486,11 @@ trainer = SFTTrainer(
     peft_config=peft_config,
 )
 trainer.model.print_trainable_parameters()
+```
 
+Then launch training:
+
+```python
 trainer.train()
 peak_memory = torch.cuda.max_memory_reserved() / 1e9
 print(f"Peak GPU memory: {peak_memory:.1f} GB")
@@ -571,25 +580,25 @@ print(f"{'output tokens':<16}{before:>10.0f}{after:>12.0f}")
 
 ### Step 6: Save and merge the model
 
-Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one, and you can [export it](/lfm/fine-tuning/after-training/export-and-deploy) to GGUF, MLX, or ONNX for deployment.
+Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one, and you can [export it](/lfm/fine-tuning/overview#step-4-export-and-deploy) to GGUF, MLX, or ONNX for deployment.
 
-You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. GGUF, MLX, and ONNX expect a single set of weights, so merge for those. Always merge into the base model in 16-bit, even if you trained with QLoRA: merging into 4-bit weights loses precision. See [Keep the adapter or merge it](/lfm/fine-tuning/after-training/export-and-deploy#keep-the-adapter-or-merge-it).
+You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. GGUF, MLX, and ONNX expect a single set of weights, so merge for those. Always merge into the base model in 16-bit, even if you trained with QLoRA: merging into 4-bit weights loses precision.
 
 ```python
-trainer.save_model("./receipt-model-lora")
+trainer.save_model("./vision-sft-model-lora")
 
-output_dir = "./receipt-model-merged"
+output_dir = "./vision-sft-model-merged"
 merged_model = trainer.model.merge_and_unload()
 merged_model.save_pretrained(output_dir)
 processor.save_pretrained(output_dir)
 print(f"Merged model saved to: {output_dir}")
 
 # To push the merged model to the Hugging Face Hub, uncomment:
-# merged_model.push_to_hub("your-username/receipt-model")
-# processor.push_to_hub("your-username/receipt-model")
+# merged_model.push_to_hub("your-username/vision-sft-model")
+# processor.push_to_hub("your-username/vision-sft-model")
 ```
 
-To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [export and deploy it](/lfm/fine-tuning/after-training/export-and-deploy) with llama.cpp, MLX, or vLLM.
+To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [deploy it](/deployment/overview) with llama.cpp, MLX, or vLLM.
 
 ## Next steps
 
@@ -599,15 +608,15 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
 
 <CardGroup cols={2}>
 
-<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/after-training/export-and-deploy">
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/deployment/overview">
   Convert the merged model to GGUF, MLX, or ONNX.
 </Card>
 
-<Card title="Reinforcement learning for vision" icon="check-double" iconType="light" href="/lfm/fine-tuning/notebooks/vision-rlvr">
+<Card title="Vision: RLVR" icon="check-double" iconType="light" href="/lfm/fine-tuning/notebooks/vision-rlvr">
   Refine a vision model with rewards you can check in code.
 </Card>
 
-<Card title="Supervised fine-tuning" icon="graduation-cap" iconType="light" href="/lfm/fine-tuning/techniques/sft">
+<Card title="Supervised fine-tuning (SFT)" icon="graduation-cap" iconType="light" href="/lfm/fine-tuning/techniques/sft">
   How SFT works, with a text model.
 </Card>
 

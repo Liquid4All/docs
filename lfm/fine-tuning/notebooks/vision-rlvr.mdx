@@ -1,6 +1,6 @@
 ---
 title: "Reinforcement learning from verifiable rewards (RLVR) for vision models"
-sidebarTitle: "Reinforcement learning (RLVR)"
+sidebarTitle: "Vision: RLVR"
 description: "Fine-tune LFM vision language models (VLMs) on images with reinforcement learning from verifiable rewards (RLVR): write reward functions for image answers, train a LoRA adapter with TRL's GRPO trainer, evaluate it, and export it."
 ---
 
@@ -24,19 +24,12 @@ This guide trains a vision model to turn pictures of math formulas into LaTeX, i
 
 LaTeX is a good fit for RLVR: code can check the format of an answer and compare it with the reference, and there are many ways to reason toward the right one.
 
-Run the steps in order in the [Colab notebook](https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_vl_grpo_with_trl.ipynb) or your own environment.
-
 ### Preparation
-
-<Note>
-  **Hardware**: the code runs on a single GPU. GPUs without bfloat16 support, like the T4, train in float16. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
-  {/* TODO: add the peak GPU memory printed by the training cell once the notebook has run. */}
-</Note>
 
 Install the libraries, pinned to the versions this guide was tested with. Transformers supports LFM3 natively from version 5.23.0.
 
 ```python
-!pip install -qqq --progress-bar off \
+%pip install -qqq --progress-bar off \
     "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" \
     "trl==1.16.0" "transformers==5.24.1" "peft==0.21.2" \
     "accelerate==1.15.0" "datasets==5.1.0" "huggingface-hub==2.3.0" \
@@ -44,14 +37,11 @@ Install the libraries, pinned to the versions this guide was tested with. Transf
 ```
 
 ```python
-import os
 import re
 import torch
 import transformers
 import trl
 import peft
-
-os.environ["WANDB_DISABLED"] = "true"
 
 print(f"PyTorch version: {torch.__version__}")
 print(f"Transformers version: {transformers.__version__}")
@@ -67,9 +57,14 @@ dtype = torch.bfloat16 if use_bf16 else torch.float16
 print(f"Precision: {dtype}")
 ```
 
+<Note>
+  **Hardware**: the code runs on a single GPU. GPUs without bfloat16 support, like the T4, train in float16. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
+  {/* TODO: add the peak GPU memory printed by the training cell once the notebook has run. */}
+</Note>
+
 ### Step 1: Load the vision model and processor
 
-Load the model and its processor. Pad on the left, so that batched generation continues each prompt right where it ends.
+Load the model and its processor. Set `padding_side="left"` so batched generation continues each prompt right where it ends.
 
 ```python
 from transformers import (
@@ -108,7 +103,8 @@ GRPO learns from its own answers, so a few hundred prompts can be enough; see [H
 ```python
 from datasets import load_dataset
 
-dataset = load_dataset("unsloth/LaTeX_OCR")
+dataset_id = "unsloth/LaTeX_OCR"
+dataset = load_dataset(dataset_id)
 dataset = dataset.rename_column("text", "latex")
 train_dataset = dataset["train"].shuffle(seed=42).select(range(240))
 eval_dataset = dataset["test"].shuffle(seed=42).select(range(100))
@@ -300,7 +296,7 @@ show(baseline, "Before training")
 
 Training takes two parts: the LoRA adapter and the GRPO configuration, which uses the two rewards from Step 2. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning).
 
-In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The attention layers also have a per-head output gate, `gate_proj`; adding it to the targets is a reasonable choice. The vision encoder uses some of the same names, so the code selects the language model's layers with a regular expression and leaves the vision encoder frozen.
+In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The vision encoder uses some of the same names, so the code selects the language model's layers with a regular expression and leaves the vision encoder frozen.
 
 ```python
 from peft import LoraConfig
@@ -308,9 +304,7 @@ from peft import LoraConfig
 peft_config = LoraConfig(
     r=16,
     lora_alpha=32,
-    # The language model's attention, short convolutions, and MLP.
-    # Optional: add "|gate_proj" to the group for the per-head
-    # attention gate.
+    # The language model's attention, short convolutions, and MLP
     target_modules=(
         r".*language_model.*\."
         r"(q_proj|k_proj|v_proj|o_proj|in_proj|out_proj|w1|w2|w3)"
@@ -319,15 +313,18 @@ peft_config = LoraConfig(
 )
 ```
 
-At each step, the model writes 8 completions for each of 4 pictures. GRPO compares the rewards of the 8 completions of a picture: it makes the better ones more likely and the worse ones less likely.
+The GRPO settings that matter most:
 
-Training samples at `temperature=1.0`, with more randomness than the model card recommends for inference: GRPO only learns when the completions of a picture differ. Completions are capped at 1,024 tokens: a completion that is still reasoning at the limit gets no reward, so the model learns to keep its reasoning short.
+- `num_generations=8`: the size of each group. At each step, the model writes 8 completions for each of 4 pictures, and GRPO compares the rewards of the 8 completions of a picture: it makes the better ones more likely and the worse ones less likely.
+- `temperature=1.0`: more randomness than the model card recommends for inference, because GRPO only learns when the completions of a picture differ.
+- `max_completion_length=1024`: a completion that is still reasoning at the limit gets no reward, so the model learns to keep its reasoning short.
+- `max_steps=60`: one pass over the 240 training formulas.
 
 ```python
 from trl import GRPOConfig, GRPOTrainer
 
 grpo_config = GRPOConfig(
-    output_dir="./latex-model",
+    output_dir="./vision-grpo-model",
     # 60 steps × 4 pictures = one pass over the 240 training formulas
     max_steps=60,
     per_device_train_batch_size=8,
@@ -357,36 +354,18 @@ trainer = GRPOTrainer(
     peft_config=peft_config,
 )
 trainer.model.print_trainable_parameters()
+```
 
+Then launch training:
+
+```python
 trainer.train()
 
 peak_memory = torch.cuda.max_memory_reserved() / 1e9
 print(f"Peak GPU memory: {peak_memory:.1f} GB")
 ```
 
-Every 5 steps (`logging_steps=5`), the trainer logs the mean of each reward and the completion length. The rewards should go up and the completions should get shorter. Plot them:
-
-```python
-import matplotlib.pyplot as plt
-
-logs = [
-    entry for entry in trainer.state.log_history if "reward" in entry
-]
-steps = [entry["step"] for entry in logs]
-curves = [
-    ("rewards/format_reward/mean", "Format reward"),
-    ("rewards/latex_reward/mean", "LaTeX reward"),
-    ("completions/mean_length", "Completion length (tokens)"),
-]
-
-figure, axes = plt.subplots(1, 3, figsize=(15, 3.5))
-for axis, (key, title) in zip(axes, curves):
-    axis.plot(steps, [entry[key] for entry in logs])
-    axis.set_title(title)
-    axis.set_xlabel("step")
-plt.tight_layout()
-plt.show()
-```
+Every 5 steps (`logging_steps=5`), the trainer logs the mean of each reward (`rewards/format_reward/mean`, `rewards/latex_reward/mean`) and the completion length (`completions/mean_length`). The rewards should go up and the completions should get shorter. For the full list of logged metrics, see the [TRL GRPO Trainer docs](https://huggingface.co/docs/trl/en/grpo_trainer).
 
 ### Step 5: Evaluate the fine-tuned model
 
@@ -447,25 +426,25 @@ print(f"{'output tokens':<16}{before:>10.0f}{after:>10.0f}")
 
 ### Step 6: Save and merge the model
 
-Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one, and you can [export it](/lfm/fine-tuning/after-training/export-and-deploy) to GGUF, MLX, or ONNX for deployment.
+Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one, and you can [export it](/lfm/fine-tuning/overview#step-4-export-and-deploy) to GGUF, MLX, or ONNX for deployment.
 
-You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. GGUF, MLX, and ONNX expect a single set of weights, so merge for those. Always merge into the base model in 16-bit, even if you trained with QLoRA: merging into 4-bit weights loses precision. See [Keep the adapter or merge it](/lfm/fine-tuning/after-training/export-and-deploy#keep-the-adapter-or-merge-it).
+You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. GGUF, MLX, and ONNX expect a single set of weights, so merge for those. Always merge into the base model in 16-bit, even if you trained with QLoRA: merging into 4-bit weights loses precision.
 
 ```python
-trainer.save_model("./latex-model-lora")
+trainer.save_model("./vision-grpo-model-lora")
 
-output_dir = "./latex-model-merged"
+output_dir = "./vision-grpo-model-merged"
 merged_model = trainer.model.merge_and_unload()
 merged_model.save_pretrained(output_dir)
 processor.save_pretrained(output_dir)
 print(f"Merged model saved to: {output_dir}")
 
 # To push the merged model to the Hugging Face Hub, uncomment:
-# merged_model.push_to_hub("your-username/latex-model")
-# processor.push_to_hub("your-username/latex-model")
+# merged_model.push_to_hub("your-username/vision-grpo-model")
+# processor.push_to_hub("your-username/vision-grpo-model")
 ```
 
-To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [export and deploy it](/lfm/fine-tuning/after-training/export-and-deploy) with llama.cpp, MLX, or vLLM.
+To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [deploy it](/deployment/overview) with llama.cpp, MLX, or vLLM.
 
 ## Next steps
 
@@ -475,15 +454,15 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
 
 <CardGroup cols={2}>
 
-<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/after-training/export-and-deploy">
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/deployment/overview">
   Convert the merged model to GGUF, MLX, or ONNX.
 </Card>
 
-<Card title="Reinforcement learning (RLVR)" icon="check-double" iconType="light" href="/lfm/fine-tuning/techniques/grpo">
+<Card title="Verifiable rewards (RLVR)" icon="check-double" iconType="light" href="/lfm/fine-tuning/techniques/grpo">
   How RLVR and GRPO work, on a text model.
 </Card>
 
-<Card title="Supervised fine-tuning for vision models" icon="image" iconType="light" href="/lfm/fine-tuning/notebooks/vision-sft">
+<Card title="Vision: SFT" icon="image" iconType="light" href="/lfm/fine-tuning/notebooks/vision-sft">
   Teach a vision model a task from examples.
 </Card>
 
