@@ -4,9 +4,10 @@
  * Each page gets an "Open in Colab" badge that opens the notebook from the cookbook
  * repository, then the notebook's markdown and code cells. Cell outputs are dropped.
  * The pages were generated once and are now edited by hand; changes are synced back to
- * the notebooks. Re-running this script overwrites those edits.
+ * the notebooks. The script skips pages that already exist, so it only creates new ones.
+ * Pass --force to overwrite existing pages (this discards their hand edits).
  *
- *   npm run notebooks:convert -- --cookbook ../cookbook
+ *   npm run notebooks:convert -- --cookbook ../cookbook [--force]
  */
 import { Command } from 'commander';
 import * as fs from 'fs';
@@ -308,11 +309,17 @@ function convertPage(page: Page, cookbook: string): string {
 
 const program = new Command()
   .option('--cookbook <path>', 'path to a local clone of Liquid4All/cookbook', '../cookbook')
+  .option('--force', 'overwrite existing pages, discarding their hand edits', false)
   .parse();
 
-const cookbook = path.resolve(REPO_ROOT, program.opts().cookbook as string);
+const { cookbook: cookbookOption, force } = program.opts();
+const cookbook = path.resolve(REPO_ROOT, cookbookOption as string);
 for (const page of PAGES) {
   const outFile = path.join(REPO_ROOT, `${page.out}.mdx`);
+  if (fs.existsSync(outFile) && !force) {
+    console.log(`${page.out}.mdx exists, skipped (pass --force to overwrite)`);
+    continue;
+  }
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.writeFileSync(outFile, convertPage(page, cookbook));
   console.log(`${page.notebook}.ipynb -> ${page.out}.mdx`);

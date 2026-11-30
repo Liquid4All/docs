@@ -10,18 +10,24 @@
     const menu = [...document.querySelectorAll('#page-context-menu')]
       .find(function(element) { return element.offsetParent !== null; });
     const badge = document.querySelector('.colab-link:not(.' + headerBadgeClass + ')');
+    const badgeHref = badge ? badge.querySelector('a')?.href || '' : '';
     const existing = document.querySelector('.' + headerBadgeClass);
 
-    // A header badge from the previous page, or a header without a badge on this page.
-    // Also a header badge left in the menu that a layout change hid.
-    if (existing && (!badge || existing.parentElement !== menu || existing.dataset.href !== badge.querySelector('a')?.href)) {
+    // The header badge is stale when this page has no badge, when it belongs to the
+    // previous page, or when a layout change hid the menu that holds it.
+    const isStale = existing && (
+      !badge
+      || existing.dataset.href !== badgeHref
+      || existing.parentElement !== menu
+    );
+    if (isStale) {
       existing.remove();
     }
     if (!menu || !badge || document.querySelector('.' + headerBadgeClass)) return;
 
     const clone = badge.cloneNode(true);
     clone.classList.add(headerBadgeClass);
-    clone.dataset.href = badge.querySelector('a')?.href || '';
+    clone.dataset.href = badgeHref;
     menu.insertBefore(clone, menu.firstChild);
   }
 
