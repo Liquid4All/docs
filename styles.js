@@ -1518,6 +1518,82 @@
     }
 
 
+    /* Token diagrams in the "How X works" sections of the technique pages.
+       Groups of token chips with a label underneath: masked tokens are grey outlines,
+       tokens that get a loss are accent purple with Paper text */
+    .ft-tokens {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 16px;
+      margin: 24px 0 !important;
+      padding: 16px !important;
+      font-family: Inter, -apple-system, system-ui, sans-serif !important;
+      background-color: var(--lfm-surface) !important;
+      border: 1px solid var(--lfm-border-strong) !important;
+      border-radius: var(--lfm-radius) !important;
+    }
+
+    .ft-tokens-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ft-tokens-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .ft-token {
+      padding: 4px 8px !important;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+      font-size: var(--lfm-fs-sm) !important;
+      line-height: 1.35;
+      white-space: nowrap;
+      border-radius: var(--lfm-radius) !important;
+    }
+
+    .ft-token-masked {
+      color: var(--lfm-muted) !important;
+      background-color: var(--lfm-bg) !important;
+      border: 1px dashed var(--lfm-border-strong) !important;
+    }
+
+    .ft-token-loss {
+      color: var(--lfm-fg-inverse) !important;
+      background-color: var(--lfm-accent) !important;
+      border: 1px solid var(--lfm-accent) !important;
+    }
+
+    .ft-tokens-label {
+      font-size: var(--lfm-fs-xs) !important;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--lfm-muted) !important;
+    }
+
+    /* Stacked rows (one answer per row) for DPO and GRPO */
+    .ft-tokens.ft-tokens-stack {
+      flex-direction: column;
+    }
+
+    /* A rejected token or answer: made less likely */
+    .ft-token-rejected {
+      color: var(--lfm-muted) !important;
+      background-color: var(--lfm-bg) !important;
+      border: 1px solid var(--lfm-muted) !important;
+      text-decoration: line-through;
+    }
+
+    /* A plain value next to a row, such as a reward */
+    .ft-token-score {
+      padding: 4px 4px !important;
+      font-family: Inter, -apple-system, system-ui, sans-serif !important;
+      font-size: var(--lfm-fs-sm) !important;
+      color: var(--lfm-muted) !important;
+    }
+
     /* Fine-tuning pipeline diagram (top of lfm/fine-tuning/overview.mdx).
        Model pills are Ink with Paper text; technique boxes are accent purple with Paper text.
        The flow runs straight down the center: start model, one panel per stage, end model.
