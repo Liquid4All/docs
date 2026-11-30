@@ -1,12 +1,77 @@
 ---
-title: "Fine-tune LFMs"
+title: "Overview"
 sidebarTitle: "Overview"
 description: "Decide when to fine-tune an LFM and choose the right training workflow."
 ---
 
+General-purpose models are powerful generalists, but they are not necessarily experts in your use case. LFMs are small enough to fine-tune locally with a short run on a single GPU, and to run on-device, where your application runs. Fine-tuning turns an LFM into a reliable expert on your specialized task.
+
 Fine-tuning is the next step when prompt changes, template fixes, constrained decoding, and better tool descriptions are not enough. Use it when the base model misses your task's semantic boundary or needs to learn a production-specific output style.
 
-## Before you fine-tune
+<div className="ft-pipeline">
+  <a className="ft-flow-node ft-flow-model" href="#model">
+    <span className="ft-flow-title">Base or post-trained model</span>
+    <span className="ft-flow-sub ft-flow-example">LiquidAI/LFM3-1.7B-Base or LiquidAI/LFM3-1.7B</span>
+  </a>
+  <div className="ft-flow-arrow"></div>
+  <div className="ft-flow-lane">
+    <span className="ft-flow-label">Stage 1: Learn the domain</span>
+    <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/cpt">
+      <span className="ft-flow-title">Continued pre-training (CPT)</span>
+      <span className="ft-flow-sub">For a new domain or language</span>
+    </a>
+  </div>
+  <div className="ft-flow-arrow"></div>
+  <div className="ft-flow-lane">
+    <span className="ft-flow-label">Stage 2: Learn the task</span>
+    <div className="ft-flow-pair">
+      <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/sft">
+        <span className="ft-flow-title">Supervised fine-tuning (SFT)</span>
+        <span className="ft-flow-sub">To teach a task and output format from examples</span>
+      </a>
+      <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/antidoom">
+        <span className="ft-flow-title">Antidoom</span>
+        <span className="ft-flow-sub">To stop a reasoning model from repeating itself</span>
+      </a>
+    </div>
+  </div>
+  <div className="ft-flow-arrow"></div>
+  <div className="ft-flow-lane">
+    <span className="ft-flow-label">Stage 3: Refine the answers</span>
+    <div className="ft-flow-pair">
+      <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/dpo">
+        <span className="ft-flow-title">Preference optimization</span>
+        <span className="ft-flow-sub">To shape style and tone</span>
+      </a>
+      <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/grpo">
+        <span className="ft-flow-title">Reinforcement learning from verifiable rewards (RLVR)</span>
+        <span className="ft-flow-sub">When answers can be checked automatically</span>
+      </a>
+    </div>
+  </div>
+  <div className="ft-flow-arrow"></div>
+  <a className="ft-flow-node ft-flow-model ft-flow-end" href="/lfm/fine-tuning/after-training/export-and-deploy">Your model</a>
+</div>
+
+## When and when not to fine-tune
+
+Prompt engineering, retrieval-augmented generation (RAG), and fine-tuning solve different problems:
+
+| Approach | What it changes | Use it when |
+|---|---|---|
+| Prompt engineering | The instructions and examples the model gets | The model can do the task but needs clearer instructions, examples, or output constraints |
+| RAG | The information the model sees at inference time | The model needs facts it wasn't trained on, or facts that change often, such as product docs or support tickets |
+| Fine-tuning | The model's weights | The model needs a new behavior: a strict output format, a domain's style and vocabulary, a task boundary, or a new language |
+
+The approaches combine. RAG gives the model the facts; fine-tuning teaches it how to use them, for example to answer only from the retrieved context, in your format. Don't use fine-tuning to teach facts that change often: you would have to retrain the model every time they change.
+
+Tasks where fine-tuning pays off, each with a [cookbook notebook](#cookbook-notebooks):
+
+- Extracting fields from documents into a fixed JSON schema
+- Turning spoken commands into tool calls
+- Answering only from the given context, and saying so when the answer isn't there
+- Transcribing images into a notation, such as formulas into LaTeX
+- Adapting a model to a new domain or language with continued pre-training
 
 Exhaust the cheaper levers first:
 
@@ -18,29 +83,168 @@ Exhaust the cheaper levers first:
 
 If the model still misses the task, fine-tune.
 
-## Recommended stack
+## Choose your setup
 
-[Liquid Finetune](https://github.com/Liquid4All/liquid-finetune) is Liquid's open-source training stack for the full customization loop:
+Before you train, pick the model, technique, hardware, and framework.
 
-- SFT, LoRA, DPO, and GRPO
-- Text, vision, and MoE model support
-- Distributed training on local GPUs, SLURM, Kubernetes, or Modal
-- Dataset formatting and validation
-- GGUF export and quantization for deployment
+### Model
 
-You can also use [TRL](/lfm/fine-tuning/trl) or [Unsloth](/lfm/fine-tuning/unsloth) directly if those already fit your workflow.
-For distributed LFM MoE training with expert or tensor parallelism, use [Halo](/lfm/fine-tuning/halo).
+Start with [LFM3-1.7B](/lfm/models/lfm3-1.7b) for general text or the LFM3 model for your modality. Use an older checkpoint when its size or specialization fits your task better, and choose a training framework that supports its architecture. The [TRL guide](/lfm/fine-tuning/trl) provides the text LoRA path.
 
-## Typical workflow
+### Fine-tuning technique
 
-1. Start with [LFM3-1.7B](/lfm/models/lfm3-1.7b) for general text or the LFM3 model for your modality. Use an older checkpoint when its size or specialization fits your task better, and choose a training framework that supports its architecture. The [TRL guide](/lfm/fine-tuning/trl) provides the text LoRA path.
-2. Prepare 500 to 5,000 task examples in a supported [dataset format](/lfm/fine-tuning/datasets). Quality and distribution matter more than volume; match production inputs.
-3. Start with a short LoRA run to check the training setup before running a full job.
-4. Evaluate on a held-out set that you froze before training.
-5. Iterate on data, prompts, and hyperparameters before scaling to larger runs.
+Most runs need only supervised fine-tuning. Pick the other techniques in the diagram at the top of this page when your task calls for them: continued pre-training for a new domain or language, Antidoom for a reasoning model that gets stuck repeating itself, preference optimization to shape style with chosen and rejected answers, and verifiable rewards when you can score answers automatically. See the technique pages for [continued pre-training](/lfm/fine-tuning/techniques/cpt), [supervised fine-tuning](/lfm/fine-tuning/techniques/sft), [Antidoom](/lfm/fine-tuning/techniques/antidoom), [preference optimization](/lfm/fine-tuning/techniques/dpo), and [reinforcement learning](/lfm/fine-tuning/techniques/grpo).
 
-## Two rules that save the most pain
+To choose between LoRA, QLoRA, and full fine-tuning, see [Supervised fine-tuning](/lfm/fine-tuning/techniques/sft#lora-qlora-or-full-fine-tuning).
 
-Train with the model's own chat template. Use `apply_chat_template` and keep training formatting character-for-character identical to production.
+### Hardware
+
+See [Hardware and memory](/lfm/fine-tuning/hardware).
+
+### Framework
+
+LFMs train with several open-source frameworks. Pick the one that fits your workflow:
+
+- [TRL](/lfm/fine-tuning/trl): Hugging Face's trainers for SFT, DPO, and GRPO. The technique pages in this section use it.
+- [Unsloth](/lfm/fine-tuning/unsloth): faster single-GPU training with lower memory use.
+- [Liquid Finetune](/lfm/fine-tuning/liquid-finetune): Liquid's training stack, with distributed training and GGUF export.
+- [Halo](/lfm/fine-tuning/halo): distributed training for LFM MoE models with expert or tensor parallelism.
+
+See [Fine-tuning frameworks](/lfm/fine-tuning/frameworks).
+
+## Fine-tuning recipe
+
+Every fine-tuning run follows the same four steps, whatever the model and technique.
+
+### Step 1: Prepare your data
+
+Prepare 500 to 5,000 task examples in a supported [dataset format](/lfm/fine-tuning/datasets). Quality and distribution matter more than volume; match production inputs. See [How much data](/lfm/fine-tuning/datasets#how-much-data) for GRPO and CPT. To add data later, merge it with the original data and train again from the base model, instead of fine-tuning the fine-tuned model.
+
+**Two rules that save the most pain.** Train with the model's own chat template. Use `apply_chat_template` and keep training formatting character-for-character identical to production.
 
 For tool calling, train on the selected model's native format: LFM3 uses XML tool calls; LFM2 and LFM2.5 use their earlier formats. The [migration guide](/guides/migration-guide) explains the differences. Choose LoRA target modules from the selected architecture rather than copying names from another family.
+
+### Step 2: Train
+
+Start with a short LoRA run to check the training setup before running a full job.
+
+Iterate on data, prompts, and hyperparameters before scaling to larger runs.
+
+The LFM3 cookbook notebooks use these LoRA settings. They are a good starting point:
+
+| Setting | CPT | SFT | DPO | GRPO |
+|---|---|---|---|---|
+| Learning rate | 2e-4 | 2e-4 | 2e-5 | 1e-5 |
+| LoRA rank / alpha | 64 / 64 | 16 / 32 | 16 / 32 | 32 / 64 |
+| Effective batch size | 8 | 16 | 16 | 32 completions |
+| Length | 1 epoch | 1–2 epochs | 1 epoch | 150 steps |
+| Scheduler | Cosine, 5% warmup | Cosine, 5% warmup | Cosine, 10% warmup | Constant with warmup |
+
+For LFM3 text models, the notebooks apply LoRA to `q_proj`, `k_proj`, `v_proj`, `o_proj`, `in_proj`, `out_proj`, `w1`, `w2`, and `w3`.
+
+Hold out a validation split and watch its loss during training. If the training loss keeps falling while the validation loss rises, the model is memorizing the training data: train for fewer epochs, lower the learning rate, or add more varied data.
+
+See the [cookbook notebooks](#cookbook-notebooks) for each model type.
+
+### Step 3: Evaluate
+
+Evaluate on a held-out set that you froze before training.
+
+A falling loss only shows that training runs. To know whether fine-tuning worked, run the base model and the fine-tuned model on the same test set, with greedy decoding and the same prompt as in production, and score both with a metric for your task, such as valid JSON rate, field accuracy, or exact match. With a LoRA adapter, `model.disable_adapter()` gives you the base model without loading it again. Training is done when the fine-tuned model beats the base model, meets your target, and holds up on inputs it didn't see in training; if it falls short, improve the data before changing hyperparameters.
+
+Also read a sample of the outputs yourself. Metrics miss problems such as a correct answer in the wrong tone or format.
+
+Every [cookbook notebook](https://github.com/Liquid4All/cookbook/tree/main/finetuning/notebooks) evaluates the model before and after training. To evaluate a saved checkpoint from the command line, use [Liquid Finetune](/lfm/fine-tuning/liquid-finetune)'s `eval` command.
+
+### Step 4: Export and deploy
+
+See [Export and deploy](/lfm/fine-tuning/after-training/export-and-deploy).
+
+## Cookbook notebooks
+
+The [cookbook](https://github.com/Liquid4All/cookbook/tree/main/finetuning/notebooks) has notebooks for these combinations of model type and training technique.
+
+<CoverageMatrix></CoverageMatrix>
+
+## Troubleshooting
+
+<Accordion title="Training loss not decreasing">
+Common causes and solutions:
+
+1. **Learning rate too high/low**: The cookbook notebooks use 2e-4 for LoRA SFT and CPT, 2e-5 for LoRA DPO, and 1e-5 to 5e-5 for LoRA GRPO. Full fine-tuning needs a lower rate than LoRA, around 2e-5.
+2. **Dataset format issues**: Verify that your data matches the expected chat template. See [Check your first row](/lfm/fine-tuning/datasets#check-your-first-row).
+3. **Insufficient data**: Ensure you have enough training examples. See [How much data](/lfm/fine-tuning/datasets#how-much-data).
+</Accordion>
+
+<Accordion title="Test scores look too good">
+Check for data leakage: make sure no test example, or a near-duplicate of one, is in the training set.
+</Accordion>
+
+<Accordion title="Out of memory during fine-tuning">
+Memory optimization strategies:
+
+1. **Use LoRA or QLoRA** instead of full fine-tuning
+2. **Reduce batch size** and increase gradient accumulation
+3. **Enable gradient checkpointing**
+4. **Shorten the maximum sequence length** (`max_length`) if your examples allow it
+5. **Use a smaller model** such as [LFM2.5-350M](/lfm/models/lfm25-350m) for experiments with tight memory budgets
+
+```python
+from trl import SFTConfig
+
+training_args = SFTConfig(
+    per_device_train_batch_size=1,
+    gradient_accumulation_steps=8,
+    gradient_checkpointing=True,
+)
+```
+</Accordion>
+
+## FAQ
+
+<Accordion title="Can I fine-tune LFM models?">
+Yes. Most open-weight LFM models support fine-tuning with [TRL](/lfm/fine-tuning/trl), [Unsloth](/lfm/fine-tuning/unsloth), and [Liquid Finetune](/lfm/fine-tuning/liquid-finetune), and MoE models can be trained across GPUs with [Halo](/lfm/fine-tuning/halo). LFM3 audio and omni models fine-tune with Transformers, as shown in the [cookbook notebooks](https://github.com/Liquid4All/cookbook/tree/main/finetuning/notebooks); LFM2.5 audio models use the [liquid-audio](https://github.com/Liquid4All/liquid-audio#finetuning) trainer. Check the [Model Library](/lfm/models/complete-library) for trainability information.
+</Accordion>
+
+<Accordion title="What fine-tuning methods are supported?">
+- **CPT (Continued Pre-Training)**: For a new language or domain
+- **SFT (Supervised Fine-Tuning)**: For instruction tuning
+- **DPO (Direct Preference Optimization)**: For preferences between answers
+- **GRPO (Group Relative Policy Optimization)**: For reinforcement learning with reward functions
+- **Antidoom**: For reasoning models that repeat themselves until the context runs out
+- **LoRA/QLoRA**: Memory-efficient fine-tuning, for any of the methods above
+- **Full fine-tuning**: For maximum customization
+</Accordion>
+
+export const CoverageMatrix = () => {
+  const base = "https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/";
+  const cols = ["CPT", "SFT", "DPO", "GRPO", "Antidoom"];
+  const rows = [["Text", [[["LFM3 · TRL", "lfm3_cpt_with_trl"], ["LFM2.5 · Unsloth (completion)", "cpt_text_completion_with_unsloth"], ["LFM2.5 · Unsloth (translation)", "cpt_translation_with_unsloth"]], [["LFM3 · TRL", "lfm3_sft_with_trl"], ["LFM2.5 · TRL", "sft_with_trl"], ["LFM2.5 · Unsloth", "sft_with_unsloth"]], [["LFM3 · TRL", "lfm3_dpo_with_trl"], ["LFM2.5 · TRL", "dpo_with_trl"]], [["LFM3 · TRL", "lfm3_grpo_with_trl"], ["LFM2.5 · TRL (instructions)", "grpo_with_trl_ifstruct"], ["LFM2.5 · TRL (verifiable)", "grpo_for_verifiable_tasks"], ["LFM2.5 · Unsloth", "grpo_with_unsloth"]], [["LFM2.5 · TRL", "antidoom_with_trl"]]]], ["Vision", [[], [["LFM3 · TRL", "lfm3_vl_sft_with_trl"], ["LFM2.5 · TRL", "sft_for_vision_language_model_with_trl"], ["LFM2.5 · Unsloth", "sft_for_vision_language_model_with_unsloth"], ["LFM2.5 · Halo", "sft_for_vision_language_model_with_halo"]], [], [["LFM3 · TRL", "lfm3_vl_grpo_with_trl"]], []]], ["Audio", [[], [["LFM3 · ASR", "lfm3_audio_sft_with_transformers"], ["LFM3 · TTS", "lfm3_audio_tts_sft_with_transformers"]], [], [], []]], ["Omni", [[], [["LFM3 · Voice commands", "lfm3_omni_sft_with_transformers"], ["LFM3 · Image Q&A", "lfm3_omni_vqa_sft_with_transformers"]], [], [], []]], ["Decision", [[], [["d1 · TRL", "sft_for_decision_models_with_trl"], ["d1 · Unsloth", "sft_for_decision_models_with_unsloth"]], [], [], []]], ["Embeddings", [[], [], [], [], []]], ["MoE", [[], [["LFM2.5 · Halo", "sft_moe_with_halo"]], [], [], []]]];
+  const border = "1px solid rgba(128,128,128,0.2)";
+  const cell = { padding: "8px 12px 8px 0", borderBottom: border, fontSize: "13px" };
+  const head = { ...cell, fontWeight: 600 };
+  const items = [];
+  rows.forEach(([type, cells]) => {
+    items.push(<div key={type} style={head}>{type}</div>);
+    cells.forEach((links, i) => {
+      items.push(
+        <div key={type + i} style={cell}>
+          {links.length === 0 ? (<span style={{ opacity: 0.4 }}>—</span>) : links.map(([label, file]) => (
+            <div key={file} style={{ lineHeight: 1.5, marginBottom: "4px" }}>
+              <a href={base + file + ".ipynb"}>{label}</a>
+            </div>
+          ))}
+        </div>
+      );
+    });
+  });
+  return (
+    <div className="not-prose" style={{ overflowX: "auto", margin: "16px 0" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "max-content repeat(5, minmax(0, 1fr))", columnGap: "12px" }}>
+        <div style={head}>Model type</div>
+        {cols.map((c) => (<div key={c} style={head}>{c}</div>))}
+        {items}
+      </div>
+    </div>
+  );
+};

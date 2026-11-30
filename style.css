@@ -915,9 +915,9 @@ body > div.antialiased {
 
 /* Content links: underline on hover */
 /* Scope to main content area only, exclude navigation/sidebar/tables */
-article a:not([class*="block"]):not([aria-label="Navigate to header"]):not(table a):not(.back-button):not([style*="background"]):not(.colab-link a),
-[role="main"] a:not([class*="block"]):not([aria-label="Navigate to header"]):not(table a):not(.back-button):not([style*="background"]):not(.colab-link a),
-.prose a:not([class*="block"]):not([aria-label="Navigate to header"]):not(table a):not(.back-button):not([style*="background"]):not(.colab-link a) {
+article a:not([class*="block"]):not([aria-label="Navigate to header"]):not(table a):not(.back-button):not([style*="background"]):not(.colab-link a):not(.ft-pipeline a),
+[role="main"] a:not([class*="block"]):not([aria-label="Navigate to header"]):not(table a):not(.back-button):not([style*="background"]):not(.colab-link a):not(.ft-pipeline a),
+.prose a:not([class*="block"]):not([aria-label="Navigate to header"]):not(table a):not(.back-button):not([style*="background"]):not(.colab-link a):not(.ft-pipeline a) {
   color: var(--lfm-link) !important;
   font-weight: 400 !important;
   text-decoration: none !important;
@@ -929,9 +929,9 @@ article a:not([class*="block"]):not([aria-label="Navigate to header"]):not(table
   transition: color 0.2s ease, text-decoration-color 0.2s ease !important;
 }
 
-article a:not([class*="block"]):not([aria-label="Navigate to header"]):not(table a):not(.back-button):not([style*="background"]):not(.colab-link a):hover,
-[role="main"] a:not([class*="block"]):not([aria-label="Navigate to header"]):not(table a):not(.back-button):not([style*="background"]):not(.colab-link a):hover,
-.prose a:not([class*="block"]):not([aria-label="Navigate to header"]):not(table a):not(.back-button):not([style*="background"]):not(.colab-link a):hover {
+article a:not([class*="block"]):not([aria-label="Navigate to header"]):not(table a):not(.back-button):not([style*="background"]):not(.colab-link a):not(.ft-pipeline a):hover,
+[role="main"] a:not([class*="block"]):not([aria-label="Navigate to header"]):not(table a):not(.back-button):not([style*="background"]):not(.colab-link a):not(.ft-pipeline a):hover,
+.prose a:not([class*="block"]):not([aria-label="Navigate to header"]):not(table a):not(.back-button):not([style*="background"]):not(.colab-link a):not(.ft-pipeline a):hover {
   color: var(--lfm-link-hover) !important;
   text-decoration-line: underline !important;
 }
@@ -1499,3 +1499,167 @@ pre code,
   background-image: none !important;
 }
 
+
+
+/* Fine-tuning pipeline diagram (top of lfm/fine-tuning/overview.mdx).
+   Model pills are Ink with Paper text; technique boxes are accent purple with Paper text.
+   The flow runs straight down the center: start model, one panel per stage, end model.
+   Connectors are grey lines with open chevron heads */
+.ft-pipeline {
+  --ft-line: 1.5px;
+  --ft-step-height: 96px;
+  font-family: Inter, -apple-system, system-ui, sans-serif !important;
+  display: flex;
+  flex-direction: column;
+  margin: 24px 0 32px !important;
+}
+
+.ft-pipeline span,
+.ft-pipeline a {
+  font-family: inherit !important;
+}
+
+.ft-pipeline a {
+  font-weight: 400 !important;
+  border-bottom: 0 !important;
+  background-image: none !important;
+  padding-bottom: 0 !important;
+  text-decoration: none !important;
+}
+
+/* Boxes */
+a.ft-flow-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px 20px !important;
+  text-align: center;
+  border-radius: var(--lfm-radius) !important;
+  transition: opacity 0.16s ease;
+}
+
+a.ft-flow-node:hover {
+  opacity: 0.85;
+}
+
+a.ft-flow-step {
+  background-color: var(--lfm-accent) !important;
+  color: var(--lfm-fg-inverse) !important;
+}
+
+a.ft-flow-model {
+  align-self: center;
+  min-width: 40%;
+  padding: 10px 24px !important;
+  font-size: var(--lfm-fs-base) !important;
+  line-height: 1.35;
+  background-color: var(--lfm-fg) !important;
+  color: var(--lfm-fg-inverse) !important;
+  border-radius: 999px !important;
+}
+
+.ft-flow-title {
+  font-size: var(--lfm-fs-base) !important;
+  line-height: 1.35;
+  color: inherit !important;
+}
+
+.ft-flow-sub {
+  font-size: var(--lfm-fs-xs) !important;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--lfm-fg-inverse) 80%, transparent) !important;
+}
+
+/* Example model IDs under the start model */
+.ft-pipeline .ft-flow-example {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+}
+
+/* All technique boxes share one size: the width of a box in the two-column pair
+   (half the panel minus the gap), and one height */
+a.ft-flow-step {
+  width: calc(50% - 8px);
+  min-height: var(--ft-step-height);
+  align-self: center;
+}
+
+.ft-flow-pair > a.ft-flow-step {
+  width: 100%;
+  align-self: stretch;
+}
+
+/* Stage panels */
+.ft-flow-lane {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 16px 16px !important;
+  background-color: var(--lfm-surface) !important;
+  border: 1px solid var(--lfm-border-strong) !important;
+  border-radius: var(--lfm-radius) !important;
+}
+
+.ft-flow-label {
+  display: block;
+  margin-bottom: 12px;
+  font-size: var(--lfm-fs-xs) !important;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lfm-muted) !important;
+}
+
+.ft-flow-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* Down arrows: a line with an open chevron at the bottom */
+.ft-flow-arrow {
+  position: relative;
+  align-self: center;
+  width: 12px;
+  height: 24px;
+}
+
+.ft-flow-arrow::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 1px;
+  left: 50%;
+  border-left: var(--ft-line) solid var(--lfm-muted);
+  transform: translateX(-50%);
+}
+
+.ft-flow-arrow::after {
+  content: "";
+  position: absolute;
+  bottom: 1px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  border-right: var(--ft-line) solid var(--lfm-muted);
+  border-bottom: var(--ft-line) solid var(--lfm-muted);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+@media (max-width: 559px) {
+  .ft-pipeline {
+    --ft-step-height: 156px;
+  }
+
+  a.ft-flow-step {
+    padding: 10px 8px !important;
+  }
+
+  .ft-flow-pair {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+
+  .ft-flow-pair > a.ft-flow-step {
+    width: calc(50% - 8px);
+  }
+}

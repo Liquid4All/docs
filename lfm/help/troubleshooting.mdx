@@ -95,31 +95,7 @@ Check the selected model's context limit and leave room for both the input and g
 
 ## Fine-tuning Issues
 
-<Accordion title="Training loss not decreasing">
-Common causes and solutions:
-
-1. **Learning rate too high/low**: Try 2e-4 for LoRA, 2e-5 for full fine-tuning
-2. **Dataset format issues**: Verify your data matches the expected chat template
-3. **Insufficient data**: Ensure you have enough training examples
-4. **Check for data leakage**: Make sure eval data isn't in training set
-</Accordion>
-
-<Accordion title="Out of memory during fine-tuning">
-Memory optimization strategies:
-
-1. **Use QLoRA** instead of full fine-tuning
-2. **Reduce batch size** and increase gradient accumulation
-3. **Enable gradient checkpointing**
-4. **Use a smaller model** such as [LFM2.5-350M](/lfm/models/lfm25-350m) for experiments with tight memory budgets
-
-```python
-training_args = TrainingArguments(
-    per_device_train_batch_size=1,
-    gradient_accumulation_steps=8,
-    gradient_checkpointing=True,
-)
-```
-</Accordion>
+See [Troubleshooting](/lfm/fine-tuning/overview#troubleshooting) in the fine-tuning overview.
 
 ## llama.cpp / GGUF Issues
 
