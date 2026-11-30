@@ -282,6 +282,38 @@ Yes. Most open-weight LFM models support fine-tuning with [TRL](/lfm/fine-tuning
 - **Full fine-tuning**: For maximum customization
 </Accordion>
 
+<Accordion title="How many examples do I need to fine-tune?">
+It depends on the technique. Most supervised fine-tunes use 500 to 5,000 examples, GRPO can work with a few hundred prompts, and continued pre-training is measured in tokens. Quality and variety matter more than volume. See [How much data](/lfm/fine-tuning/datasets#how-much-data).
+</Accordion>
+
+<Accordion title="Can I fine-tune on a CPU, a Mac, or a small GPU?">
+The guides need an NVIDIA GPU, and with LoRA a single one is enough. On a small GPU, use QLoRA and a small model. On a laptop without a supported GPU, train in the guide's Colab notebook. See [Hardware](#hardware).
+</Accordion>
+
+<Accordion title="Do I need to apply the chat template to my training data?">
+No. Keep your data as `messages` or `prompt` and `completion` columns: the trainer applies the model's chat template and adds `<|startoftext|>` and the turn markers. Adding them yourself duplicates them. See [Before you train](/lfm/fine-tuning/datasets#before-you-train).
+</Accordion>
+
+<Accordion title="Should my training data include a system prompt?">
+Train with the system prompt you use in production, word for word. If production sends no system prompt, leave it out of the training data too.
+</Accordion>
+
+<Accordion title="How do I include tool calls in training data?">
+Put tool calls as structured `tool_calls` on assistant messages, tool results in `tool` messages, and the tool definitions in a `tools` column. Don't add special tokens for tool calls: the chat template renders them in the model's native format. See the tool calling example in [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft).
+</Accordion>
+
+<Accordion title="Can I fine-tune a thinking model?">
+Yes. Train in the mode you use in production: to keep reasoning on, put the reasoning in a `reasoning_content` field of the assistant message; to turn it off, pass `enable_thinking=False` to the chat template, and use the same setting at inference. See the thinking example in [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft).
+</Accordion>
+
+<Accordion title="Should I use TRL or Unsloth?">
+For LFM3, use [TRL](/lfm/fine-tuning/trl): the technique guides use it and it's tested with LFM3. [Unsloth](/lfm/fine-tuning/unsloth) trains faster on a single GPU with less memory, and its recipes cover LFM2.5 models. See [Train the model](#train-the-model) for the other frameworks.
+</Accordion>
+
+<Accordion title="Can I add more training data later?">
+Yes, but merge the new data with the original data and train again from the base model. Training the fine-tuned model on the new examples only gives less predictable results.
+</Accordion>
+
 export const CoverageMatrix = () => {
   const base = "https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/";
   const cols = ["CPT", "SFT", "DPO", "GRPO", "Antidoom"];
