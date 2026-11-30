@@ -1533,7 +1533,7 @@
     }
 
     /* Boxes */
-    a.ft-flow-node {
+    .ft-flow-node {
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -1549,12 +1549,12 @@
       opacity: 0.85;
     }
 
-    a.ft-flow-step {
+    .ft-flow-step {
       background-color: var(--lfm-accent) !important;
       color: var(--lfm-fg-inverse) !important;
     }
 
-    a.ft-flow-model {
+    .ft-flow-model {
       align-self: center;
       min-width: 40%;
       padding: 10px 24px !important;
@@ -1584,13 +1584,13 @@
 
     /* All technique boxes share one size: the width of a box in the two-column pair
        (half the panel minus the gap), and one height */
-    a.ft-flow-step {
+    .ft-flow-step {
       width: calc(50% - 8px);
       min-height: var(--ft-step-height);
       align-self: center;
     }
 
-    .ft-flow-pair > a.ft-flow-step {
+    .ft-flow-pair > .ft-flow-step {
       width: 100%;
       align-self: stretch;
     }
@@ -1655,7 +1655,7 @@
         --ft-step-height: 156px;
       }
 
-      a.ft-flow-step {
+      .ft-flow-step {
         padding: 10px 8px !important;
       }
 
@@ -1664,8 +1664,89 @@
         justify-items: center;
       }
 
-      .ft-flow-pair > a.ft-flow-step {
+      .ft-flow-pair > .ft-flow-step {
         width: calc(50% - 8px);
+      }
+    }
+
+    /* Customization guide variant of the pipeline (top of lfm/fine-tuning/overview.mdx).
+       Every step is a grey panel like the stage panels. Step 2 holds four approach boxes;
+       inside step 3 the stage panels sit on the page background. Each step panel links to its
+       section through a cover link behind its content; the technique boxes sit above it */
+    .ft-guide .ft-flow-lane {
+      position: relative;
+      transition: background-color 0.16s ease;
+    }
+
+    .ft-guide .ft-flow-lane:hover {
+      background-color: color-mix(in srgb, var(--lfm-surface) 92%, var(--lfm-fg)) !important;
+    }
+
+    /* Pills and step 2 boxes share one height */
+    .ft-guide .ft-flow-model,
+    .ft-flow-quad > .ft-flow-node {
+      min-height: 64px;
+    }
+
+    .ft-guide a.ft-flow-cover {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+    }
+
+    .ft-guide .ft-flow-lane a.ft-flow-step {
+      position: relative;
+      z-index: 2;
+    }
+
+    .ft-flow-check {
+      align-self: center;
+      width: calc(50% - 8px);
+      background-color: var(--lfm-bg) !important;
+      border: 1px solid var(--lfm-border-strong) !important;
+      color: var(--lfm-fg) !important;
+    }
+
+    .ft-flow-check .ft-flow-sub {
+      color: var(--lfm-muted) !important;
+    }
+
+    .ft-flow-stage {
+      display: flex;
+      flex-direction: column;
+      padding: 12px 16px 16px !important;
+      background-color: var(--lfm-bg) !important;
+      border: 1px solid var(--lfm-border-strong) !important;
+      border-radius: var(--lfm-radius) !important;
+    }
+
+    /* Step 2: four approaches side by side, fine-tuning last in accent */
+    .ft-flow-quad {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .ft-flow-quad > .ft-flow-node {
+      width: 100%;
+      padding: 10px 8px !important;
+    }
+
+    @media (max-width: 559px) {
+      .ft-flow-check {
+        width: 100%;
+      }
+
+      .ft-guide .ft-flow-lane {
+        padding: 12px 8px 8px !important;
+      }
+
+      .ft-flow-stage {
+        padding: 12px 8px 8px !important;
+      }
+
+      .ft-flow-quad {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
 
