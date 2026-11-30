@@ -1,35 +1,48 @@
 ---
 title: "TRL"
-description: "Fine-tune LFM3 text models with a tested TRL LoRA smoke test, and choose model-specific recipes for older and multimodal LFMs."
+description: "Fine-tune LFM models with TRL: install the tested versions, run a LoRA quickstart on LFM3, choose LFM-specific settings, and find a guide for each technique."
 ---
 
-Start with [LFM3-1.7B](/lfm/models/lfm3-1.7b) for general text adaptation. [TRL](https://huggingface.co/docs/trl) provides trainers for supervised fine-tuning, preference optimization, and reinforcement learning. The model architecture, chat template, and dataset format still determine the right recipe.
+[TRL](https://huggingface.co/docs/trl) is Hugging Face's training library, with trainers for supervised fine-tuning, preference optimization, and reinforcement learning. **Use TRL when** you fine-tune LFM3 text or vision models: every LFM3 technique guide in these docs uses it.
 
-## Installation
+LFM3 audio and omni models train with Transformers directly instead; see the [audio](/lfm/fine-tuning/notebooks/audio-voice-commands) and [omni](/lfm/fine-tuning/notebooks/omni-voice-commands) guides.
 
-The text smoke test below uses Python 3.12, Transformers 5.23.0, TRL 1.18.1, and PEFT 0.21.3 on a CUDA GPU:
+## Install
 
-```bash
-uv pip install "transformers==5.23.0" "trl==1.18.1" "peft==0.21.3" torch accelerate datasets
+Install the libraries. The quickstart was tested with Python 3.12, Transformers 5.23.0, TRL 1.18.1, and PEFT 0.21.3 on a CUDA GPU. Transformers supports LFM3 natively from version 5.23.0.
+
+```python
+%pip install -qqq --progress-bar off \
+    "transformers==5.23.0" "trl==1.18.1" "peft==0.21.3" \
+    torch accelerate datasets
 ```
 
-Review the checkpoint's custom code before enabling `trust_remote_code=True`. Use an isolated environment for this recipe; older notebooks can require different package versions.
+Use an isolated environment: older notebooks can need different package versions.
 
-## LFM3 text LoRA smoke test
+## Quickstart
 
-This two-step run checks model loading, tokenization, adapter attachment, gradients, and checkpoint saving. Its two synthetic examples are a setup check, not a useful training dataset or a quality evaluation.
+This short run checks model loading, tokenization, adapter attachment, gradients, and saving before you train on real data. Its two synthetic examples are a setup check, not a training dataset or a quality evaluation. For a full run with evaluation, follow the [SFT guide](/lfm/fine-tuning/techniques/sft).
+
+Load the model and its tokenizer:
+
+```python
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+model_id = "LiquidAI/LFM3-1.7B"
+
+tokenizer = AutoTokenizer.from_pretrained(model_id)
+model = AutoModelForCausalLM.from_pretrained(
+    model_id,
+    dtype=torch.bfloat16,
+    device_map="auto",
+)
+```
+
+Format the data as conversations. The trainer applies the chat template:
 
 ```python
 from datasets import Dataset
-from peft import LoraConfig
-from transformers import AutoModelForCausalLM, AutoTokenizer
-from trl import SFTConfig, SFTTrainer
-
-model_id = "LiquidAI/LFM3-1.7B"
-model = AutoModelForCausalLM.from_pretrained(
-    model_id, trust_remote_code=True, device_map="auto", dtype="bfloat16",
-)
-tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
 
 dataset = Dataset.from_list([
     {"messages": [
@@ -41,51 +54,81 @@ dataset = Dataset.from_list([
         {"role": "assistant", "content": "Four."},
     ]},
 ])
+```
+
+Configure a LoRA adapter and the trainer:
+
+```python
+from peft import LoraConfig
+from trl import SFTConfig, SFTTrainer
+
+peft_config = LoraConfig(
+    r=8,
+    lora_alpha=16,
+    target_modules="all-linear",
+    task_type="CAUSAL_LM",
+)
+
+sft_config = SFTConfig(
+    output_dir="./trl-sft-model",
+    max_steps=2,
+    per_device_train_batch_size=1,
+    gradient_accumulation_steps=1,
+    learning_rate=2e-4,
+    max_length=256,
+    bf16=True,
+    logging_steps=1,
+    save_strategy="no",
+    report_to="none",
+)
 
 trainer = SFTTrainer(
     model=model,
-    processing_class=tokenizer,
+    args=sft_config,
     train_dataset=dataset,
-    peft_config=LoraConfig(
-        r=8, lora_alpha=16, target_modules="all-linear", task_type="CAUSAL_LM",
-    ),
-    args=SFTConfig(
-        output_dir="./lfm3-sft", max_steps=2,
-        per_device_train_batch_size=1, gradient_accumulation_steps=1,
-        learning_rate=2e-4, max_length=256, bf16=True,
-        report_to="none", save_strategy="no", logging_steps=1,
-    ),
+    processing_class=tokenizer,
+    peft_config=peft_config,
 )
-trainer.train()
-trainer.save_model("./lfm3-sft/adapter")
+trainer.model.print_trainable_parameters()
 ```
 
-`target_modules="all-linear"` lets PEFT find the model's linear layers. Inspect the attached adapters and trainable parameter count before a long run; names copied from Llama/Qwen recipes do not necessarily exist in LFMs. This recipe saves an adapter, not a merged standalone checkpoint.
+Then launch training:
 
-## Move from a smoke test to training
+```python
+trainer.train()
+```
 
-- Replace the synthetic rows with a representative [instruction dataset](/lfm/fine-tuning/datasets#instruction-datasets-sft) and freeze a separate evaluation set.
-- Choose sequence length, batching, training duration, and learning rate for the task and available memory. Reasoning traces count toward the sequence length.
-- Preserve the selected checkpoint's template, tool-call format, and intended reasoning behavior in the training data. LFM3 uses XML tool calls; LFM2/LFM2.5 use their earlier formats.
-- Evaluate both task quality and the exported inference path. A finite loss and saved adapter establish that training runs, not that the adaptation is good.
+Save the LoRA adapter, then merge it into the base weights:
 
-For managed configs, distributed launch, evaluation, and export, see [Liquid Finetune](/lfm/fine-tuning/liquid-finetune). Verify that its current configuration supports the selected checkpoint before launching.
+```python
+trainer.save_model("./trl-sft-model-lora")
 
-## LFM2.5 and LFM2
+output_dir = "./trl-sft-model-merged"
+merged_model = trainer.model.merge_and_unload()
+merged_model.save_pretrained(output_dir)
+tokenizer.save_pretrained(output_dir)
+```
 
-Keep older models when a smaller footprint, larger MoE, Japanese specialization, or an established deployment is the reason for choosing them. Use their own chat templates and module names. The text trainer structure above can be adapted, but a successful LFM3 smoke test does not certify every older model or training method. Follow the [migration guide](/guides/migration-guide#fine-tuning) when selecting adapters and training formats.
+A finite loss and a saved adapter show that training runs, not that the model got better. Evaluate on a frozen test set before and after training, as the technique guides do.
 
-## Vision, audio, omni, and preference training
+## LFM-specific settings
 
-Multimodal training needs a processor, modality-aware data collator, and a compatible trainer. The text-only smoke test above is not an LFM3-VL, Audio, or Omni training recipe. Start with the selected model's [training path](/lfm/models/complete-library#complete-model-matrix) and upstream examples.
+- **Target modules**: `target_modules="all-linear"` lets PEFT find the model's linear layers. Check the attached adapters and the trainable parameter count before a long run: module names copied from Llama or Qwen recipes don't necessarily exist in LFMs. The technique guides list the LFM3 modules explicitly. For LoRA, QLoRA, and full fine-tuning, and for rank and alpha, see [Choose the technique](/lfm/fine-tuning/overview#choose-the-technique).
+- **Data**: replace the synthetic rows with a representative [instruction dataset](/lfm/fine-tuning/datasets#instruction-datasets-sft), and keep a separate evaluation set.
+- **Length and learning rate**: choose the sequence length, batching, training duration, and learning rate for the task and your GPU memory. Reasoning traces count toward the sequence length.
+- **Chat template and tool calls**: keep the checkpoint's chat template, tool-call format, and reasoning behavior in the training data. LFM3 writes tool calls in XML; LFM2 and LFM2.5 use their earlier formats.
+- **Older models**: keep LFM2 or LFM2.5 when a smaller footprint, a larger MoE, Japanese specialization, or an existing deployment is the reason to choose them. Use their own chat templates and module names, and follow the [migration guide](/guides/migration-guide#fine-tuning) for adapters and training formats. A working LFM3 run doesn't certify every older model or training method.
+- **Vision, audio, and omni**: multimodal training needs a processor, a data collator for the modality, and a compatible trainer, so the text quickstart isn't a recipe for them. Start from the [By modality](/lfm/fine-tuning/notebooks/vision-sft) guides and the model's [training path](/lfm/models/complete-library#complete-model-matrix). Audio and omni models still load custom code with `trust_remote_code=True`; review it before you enable it.
+- **Preference and RL training**: [DPO](https://huggingface.co/docs/trl/dpo_trainer) trains on preference pairs rather than conversations, and [GRPO](https://huggingface.co/docs/trl/grpo_trainer) also needs a verifiable reward and a generation backend that supports the model. Check architecture support in both the trainer and the generation engine before you reuse an older recipe.
 
-[DPO](https://huggingface.co/docs/trl/dpo_trainer) uses preference pairs rather than SFT conversations; [GRPO](https://huggingface.co/docs/trl/grpo_trainer) additionally needs a verifiable reward and a compatible generation backend. Check architecture support in both the trainer and the rollout engine before reusing an older recipe.
+## Export
+
+Merge the adapter into the 16-bit base model for runtimes that expect a single set of weights, such as GGUF, MLX, or ONNX, and save the tokenizer with it. See [Export and deploy](/lfm/fine-tuning/after-training/export-and-deploy) and [Step 4 of the overview](/lfm/fine-tuning/overview#step-4-export-and-deploy) for each runtime.
 
 ## Cookbook notebooks
 
 Ready-to-run TRL notebooks in the [Liquid AI Cookbook](https://github.com/Liquid4All/cookbook/tree/main/finetuning/notebooks):
 
-<div className="model-cards cookbook-cards">
 <CardGroup cols={2}>
 
 <Card title="CPT (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_cpt_with_trl.ipynb">
@@ -167,4 +210,25 @@ Ready-to-run TRL notebooks in the [Liquid AI Cookbook](https://github.com/Liquid
 </Card>
 
 </CardGroup>
-</div>
+
+## Next steps
+
+<CardGroup cols={2}>
+
+<Card title="TRL documentation" icon="book-open" iconType="light" href="https://huggingface.co/docs/trl">
+  Installation, trainers, and configuration reference.
+</Card>
+
+<Card title="SFT Trainer" icon="graduation-cap" iconType="light" href="https://huggingface.co/docs/trl/en/sft_trainer">
+  Dataset formats, loss masking, packing, and logged metrics.
+</Card>
+
+<Card title="DPO Trainer" icon="scale-balanced" iconType="light" href="https://huggingface.co/docs/trl/en/dpo_trainer">
+  Preference pairs, loss types, and the reference model.
+</Card>
+
+<Card title="GRPO Trainer" icon="check-double" iconType="light" href="https://huggingface.co/docs/trl/en/grpo_trainer">
+  Reward functions, group sampling, and vLLM generation.
+</Card>
+
+</CardGroup>
