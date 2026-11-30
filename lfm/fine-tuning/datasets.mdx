@@ -138,6 +138,14 @@ print(tokenizer.apply_chat_template(row["messages"], tools=row.get("tools"), tok
 
 For vision, audio, and omni models, use the model's `AutoProcessor` instead of the tokenizer.
 
+## What Makes Good Data
+
+The model copies what the examples show, mistakes included. Check your data on three points, whatever the technique:
+
+- **Accuracy**: every answer is correct and follows your format. Check answers in code where you can, for example against a JSON schema, with unit tests, or with a solver.
+- **Diversity**: the examples cover the inputs the model will see in production, across topics, lengths, languages, and edge cases.
+- **Difficulty**: the examples include hard cases, not only easy ones, so the model learns to handle them.
+
 ## How Much Data
 
 Quality and distribution matter more than volume: match the inputs your model sees in production.
@@ -158,6 +166,7 @@ You can generate training data with a larger teacher model. Check that the teach
 - **Validate every generated row with code**: valid JSON, valid tool calls, correct format. Drop rows that fail.
 - **Remove duplicates and near-duplicates**, and check that no generated row matches your test set.
 - **Use a different model to judge quality** than the one that generated the data.
+- **Mix in real examples** where you have them. Data from a single teacher tends to repeat the same phrasings and topics.
 
 ## Continued Pre-Training Datasets (CPT)
 
@@ -453,6 +462,8 @@ Use an `images` list instead of `image` for rows with several images. This is th
 
 </Tab>
 </Tabs>
+
+**Build good pairs.** The most useful rejected answers are mistakes the model you train actually makes: sample answers from it, and keep the wrong ones as rejected answers next to a verified chosen answer. Another way is to sample several answers per prompt, from one model or several, score them with an LLM judge or a reward model, and pair the best with the worst. Keep the two answers alike except for the quality you care about. If the chosen answers are also consistently longer, the model learns to write longer answers, not better ones.
 
 ## Prompt-Only Datasets (GRPO)
 
