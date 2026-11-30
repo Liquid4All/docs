@@ -203,11 +203,10 @@
               {
                 "group": "Fine-tuning frameworks",
                 "icon": {"name": "sliders", "style": "light"},
-                "root": "lfm/fine-tuning/frameworks",
                 "expanded": false,
                 "pages": [
-                  "lfm/fine-tuning/unsloth",
                   "lfm/fine-tuning/trl",
+                  "lfm/fine-tuning/unsloth",
                   "lfm/fine-tuning/liquid-finetune",
                   "lfm/fine-tuning/halo"
                 ]
@@ -439,6 +438,10 @@
     ]
   },
   "redirects": [
+    {
+      "source": "/lfm/fine-tuning/frameworks",
+      "destination": "/lfm/fine-tuning/overview"
+    },
     {
       "source": "/examples/android/leap-koog-agent",
       "destination": "/examples/android/tool-calling-agent"

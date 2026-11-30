@@ -95,7 +95,7 @@ Start from the LFM that matches your task's inputs and outputs and the hardware 
 - **Audio**: [LFM3-Audio-2B](/lfm/models/lfm3-audio-2b)
 - **Text, vision, and audio in one model**: [LFM3-Omni-2B](/lfm/models/lfm3-omni-2b)
 
-Use an older checkpoint when its size or specialization fits your task better, and choose a [training framework](/lfm/fine-tuning/frameworks) that supports its architecture. Each technique guide names the checkpoint it starts from, base or post-trained.
+Use an older checkpoint when its size or specialization fits your task better, and choose a [training framework](#train-the-model) that supports its architecture. Each technique guide names the checkpoint it starts from, base or post-trained.
 
 ## Evaluate the base model
 
@@ -203,14 +203,36 @@ The guides assume an NVIDIA GPU. [Liquid Finetune](/lfm/fine-tuning/liquid-finet
 
 ### Train the model
 
-LFMs train with several open-source frameworks. Pick the one that fits your workflow, and pin its library versions so that a run you repeat later gives the same result:
+LFMs train with several open-source frameworks. Pick the one that fits your model and setup:
 
-- [TRL](/lfm/fine-tuning/trl): Hugging Face's trainers for SFT, DPO, and GRPO. The technique pages in this section use it.
-- [Unsloth](/lfm/fine-tuning/unsloth): faster single-GPU training with lower memory use.
-- [Liquid Finetune](/lfm/fine-tuning/liquid-finetune): Liquid's training stack, with distributed training and GGUF export.
-- [Halo](/lfm/fine-tuning/halo): distributed training for LFM MoE models with expert or tensor parallelism.
+- **Use TRL when** you fine-tune an LFM3 model. The technique guides in this section use it, and it's tested with LFM3.
+- **Use Unsloth when** you fine-tune an LFM2.5 model on a single small GPU or in free Colab, and want faster training with less memory.
+- **Use Liquid Finetune when** you want a coding agent such as Claude Code or Codex to run the whole loop, from data validation to evals and GGUF export, or you train on a multi-GPU cluster or AMD GPUs.
+- **Use Halo when** you train an LFM MoE model, such as LFM2.5-8B-A1B, across several GPUs.
 
-Start with a short LoRA run to check the training setup before running a full job. Iterate on data, prompts, and hyperparameters before scaling to larger runs. The LFM3 cookbook notebooks use these LoRA settings. They are a good starting point:
+LFM3 audio and omni models train with Transformers directly, as shown in the [cookbook notebooks](#cookbook-notebooks).
+
+<CardGroup cols={2}>
+
+<Card title="TRL" icon="/images/lfm/fine-tuning/logos/trl.png" href="/lfm/fine-tuning/trl">
+  Hugging Face's training library for SFT, DPO, and GRPO with LoRA.
+</Card>
+
+<Card title="Unsloth" icon="/images/lfm/fine-tuning/logos/unsloth.png" href="/lfm/fine-tuning/unsloth">
+  Faster, lower-memory LoRA training with ready-to-run Colab notebooks.
+</Card>
+
+<Card title="Liquid Finetune" icon="/images/lfm/fine-tuning/logos/liquid-finetune.svg" href="/lfm/fine-tuning/liquid-finetune">
+  Liquid's open-source stack for SFT, DPO, and GRPO, from dataset validation to GGUF export.
+</Card>
+
+<Card title="Halo" icon="/images/lfm/fine-tuning/logos/halo.png" href="/lfm/fine-tuning/halo">
+  Distributed training for LFM mixture-of-experts models with expert and tensor parallelism.
+</Card>
+
+</CardGroup>
+
+Pin the framework's library versions so that a run you repeat later gives the same result. Start with a short LoRA run to check the training setup before running a full job. Iterate on data, prompts, and hyperparameters before scaling to larger runs. The LFM3 cookbook notebooks use these LoRA settings. They are a good starting point:
 
 | Setting | CPT | SFT | DPO | GRPO |
 |---|---|---|---|---|
