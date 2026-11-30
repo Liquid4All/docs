@@ -93,6 +93,11 @@ curl https://api.liquid.ai/decisions/v1/systemone \
 | Number with `range` | An estimate with a likely range. | Counts and quantities. |
 | Spans | Every passage of a kind in the state, with its position. | Redaction and highlighting. |
 | Box, Boxes | A box around one object in the image, or every instance with a count. | Grounding and counting in pictures. |
+| Choice with `order` | Options ranked from most to least likely. | Recommendations and fallbacks. |
+| Number, Date with `parts` | A value read digit by digit from an image or audio. | Amounts on receipts, numbers said in calls. |
+| Time, Times | Where something is said in an audio clip. | Finding moments in calls. |
+
+Only `d1.3-ultra` answers the last three ([examples](/lfm/models/d1#d1-3-ultra-features)). Other models return `422`.
 
 Use the TypeSafe SDKs for Noul, Choice, and Score questions. They can't read the other answer types yet, so send typed questions, images, and audio over HTTP: see [Typed Answers](/lfm/models/d1#typed-answers).
 
@@ -100,15 +105,11 @@ Use the TypeSafe SDKs for Noul, Choice, and Score questions. They can't read the
 
 | Model | Input | Use it for |
 | ----- | ----- | ---------- |
-| `d1.3-ultra` | Text, images, audio | Latest ultra release, including ranked choices, digit-by-digit reads, and audio timestamps. |
+| `d1.3-ultra` | Text, images, audio | Harder decisions, and the last three question types above. |
 | `d1.2-ultra` | Text, images, audio | Previous ultra model. |
 | `d1.2` | Text, images, audio | The default decision model. |
 
 All three are billed on input tokens only, and output is free. A request is billed its state, images, and audio once, and each question adds its own tokens (its instructions, options, and answer slots). Requests may be up to 4.5 MB and 128 questions, and validation errors return `422`. `d1.1`, `d1-ultra`, and `d1` are [deprecated](/lfm/help/deprecations#deprecated-api-models).
-
-### d1.3-ultra features
-
-`d1.3-ultra` also ranks options (`order`), reads numbers and dates from images and audio (`parts`), and finds moments in audio (`time`, `times`). Other models return `422` on these, and the TypeSafe SDKs don't send them. See [d1.3-ultra Features](/lfm/models/d1#d1-3-ultra-features).
 
 ## Learn more
 

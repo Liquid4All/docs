@@ -1,6 +1,5 @@
 ---
 title: "Hosted d1 Models"
-sidebarTitle: "d1 (API)"
 description: "Use d1.3-ultra, d1.2, and d1.2-ultra via the Liquid API: structured decisions from text, images, and audio"
 ---
 
@@ -22,20 +21,20 @@ For an overview of decision model primitives and when to use them, see [Decision
 
 ## Models
 
-Pick the hosted model with the `model` field. All three use the same endpoint and share the core question types. The additional [d1.3-ultra features](#d1-3-ultra-features) require `model: "d1.3-ultra"`.
+Pick the hosted model with the `model` field.
 
 | Model | Inputs | Input price (per 1M tokens) | Input limit per question | Description |
 | ----- | ----- | ----- | ----- | ----- |
-| `d1.3-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Latest ultra release; adds ranked choices, digit-by-digit reads, and audio timestamps. |
+| `d1.3-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Most capable decision model, for harder decisions. Adds the [d1.3-ultra features](#d1-3-ultra-features). |
 | `d1.2-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Previous ultra model. |
-| `d1.2` | Text, images, audio | $0.02 | 65,536 tokens | Default hosted decision model. Faster, at less than half the price. |
+| `d1.2` | Text, images, audio | $0.02 | 65,536 tokens | Default hosted decision model. Faster than the ultra models, at less than half the price. |
 
 The input limit counts a question with the state, images, and audio. Each question is also limited to 250,000 bytes of text, which text in Chinese, Japanese, or Korean can reach before the token limit.
 
-The examples below use `d1.2`. Replace it with `d1.3-ultra` for the latest ultra model. Check [Console](https://console.liquid.ai/dashboard/models) for current prices and your organization's rate limits.
+Most examples below use `d1.2`. Use `d1.3-ultra` for harder decisions.
 
 <Note>
-`d1.1`, `d1-ultra`, and the earlier `d1` are deprecated. They still answer Noul, Choice, and Score questions, but not the new tasks or audio. To migrate, change `model` to `d1.2` (from `d1` or `d1.1`) or `d1.3-ultra` (from `d1-ultra`). The request and response format is unchanged for these shared question types. See [Deprecations](/lfm/help/deprecations#deprecated-api-models).
+`d1.1`, `d1-ultra`, and the earlier `d1` are deprecated. They still answer Noul, Choice, and Score questions, but not the new tasks or audio. To migrate, change `model` to `d1.2` (from `d1` or `d1.1`) or `d1.3-ultra` (from `d1-ultra`). The request and response format is unchanged for Noul, Choice, and Score questions. See [Deprecations](/lfm/help/deprecations#deprecated-api-models).
 </Note>
 
 ## Pricing
@@ -988,6 +987,10 @@ response = requests.post(
 Add `"order": true` to a single-answer `choice` to get the options ranked from most to least likely. Add `top` to keep only the first few.
 
 ```python
+import os
+
+import requests
+
 response = requests.post(
     "https://api.liquid.ai/decisions/v1/systemone",
     headers={"Authorization": f"Bearer {os.environ['LIQUID_API_KEY']}"},
@@ -1073,7 +1076,7 @@ response = requests.post(
 }
 ```
 
-The answer has no `span` and adds `confidence`. Without `parts`, d1.3-ultra reads digit by digit only when the state is empty. Otherwise it looks for the value in the state's text, and a value shown only in the image comes back with `found` near 0. `parts` can't be combined with `range`.
+`span` is `null`, `text` is the value as read (`2026-03-14` for a date printed `03/14/2026`), and the answer adds `confidence`. Without `parts`, d1.3-ultra reads digit by digit only when `state` is `null` or blank. Otherwise it looks for the value in the state's text, and a value shown only in the image comes back with `found` near 0. `parts` can't be combined with `range`.
 
 ### Find Moments in Audio
 

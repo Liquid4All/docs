@@ -3,7 +3,7 @@ title: "Models"
 description: "Find the right Liquid model for your task. Compare the text, vision, audio, and decision models available through the Liquid API."
 ---
 
-Pass a model's exact ID as `model` in your request. Your organization's models, with their rate limits and prices, are listed on the [Models](https://console.liquid.ai/dashboard/models) page of Liquid Console. [`GET /openai/v1/models`](/api/reference/models/list-models) lists generation models; [`GET /decisions/v1/models`](/api/reference/decision-models/list-decision-models) lists decision models. These tables cover the public Liquid models. Restricted models appear in Console only when your organization has access.
+Pass a model's exact ID as `model` in your request. Your organization's models, with their rate limits and prices, are listed on the [Models](https://console.liquid.ai/dashboard/models) page of Liquid Console. [`GET /openai/v1/models`](/api/reference/models/list-models) lists generation models; [`GET /decisions/v1/models`](/api/reference/decision-models/list-decision-models) lists decision models.
 
 ## Generation models
 
@@ -17,7 +17,7 @@ Call these through [chat completions](/api/guides/text-generation).
 | `lfm3-omni-2b` | Text, audio, images | Text, speech | [32K](https://huggingface.co/LiquidAI/LFM3-Omni-2B#model-details) | [Audio](/api/guides/audio) and images in one conversation. |
 | `lfm2.5-24b-a2b` | Text | Text | [131,072](https://huggingface.co/LiquidAI/LFM2.5-24B-A2B) | Our largest model: a reasoning mixture of experts (24B, 2B active) for harder tasks. |
 
-Input and output share the context window. The linked model releases define these windows. For Audio and Omni, use the released 32K window even though Console currently lists 128,000; that larger setting does not establish supported long-context quality. Check Console for your organization's current access, rate limits, and prices.
+Input and output share the context window.
 
 ## Decision models
 
@@ -25,9 +25,9 @@ Call these through the [decisions endpoint](/api/guides/decisions). They answer 
 
 | Model | Input | Context window | Best for |
 | ----- | ----- | -------------- | -------- |
-| `d1.3-ultra` | Text, images, audio | 65,536 | The latest ultra model, with [ranked choices, digit-by-digit reads, and audio timestamps](/lfm/models/d1#d1-3-ultra-features). |
+| `d1.3-ultra` | Text, images, audio | 65,536 | The most capable decision model, for harder decisions. Adds [three question types](/lfm/models/d1#d1-3-ultra-features). |
 | `d1.2-ultra` | Text, images, audio | 65,536 | The previous ultra model. |
-| `d1.2` | Text, images, audio | 65,536 | The default decision model: faster, at less than half the price. |
+| `d1.2` | Text, images, audio | 65,536 | The default decision model: faster than the ultra models, at less than half the price. |
 
 `d1.1`, `d1-ultra`, and `d1` are deprecated but still served. Use `d1.2` or `d1.3-ultra` instead. See [Deprecations](/lfm/help/deprecations#deprecated-api-models).
 
