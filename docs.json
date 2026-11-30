@@ -157,8 +157,8 @@
               "lfm/fine-tuning/overview",
               "lfm/fine-tuning/datasets",
               {
-                "group": "Techniques",
-                "icon": {"name": "wrench", "style": "light"},
+                "group": "Fine-tuning techniques",
+                "icon": {"name": "graduation-cap", "style": "light"},
                 "expanded": true,
                 "pages": [
                   "lfm/fine-tuning/techniques/cpt",
@@ -169,7 +169,7 @@
                 ]
               },
               {
-                "group": "By modality",
+                "group": "By model type",
                 "icon": {"name": "cubes", "style": "light"},
                 "expanded": true,
                 "pages": [
@@ -183,7 +183,7 @@
                 ]
               },
               {
-                "group": "Frameworks",
+                "group": "Fine-tuning frameworks",
                 "icon": {"name": "sliders", "style": "light"},
                 "expanded": true,
                 "pages": [
