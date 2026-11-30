@@ -17,7 +17,7 @@ Training with LoRA leaves you with an adapter: a small set of weights that sits 
 
 Runtime support depends on the model type:
 
-{/* TODO: verify each cell with the deployment owners before publishing. Sources: MODEL-MATRIX.md and deployment/on-device/onnx.mdx. */}
+{/* TODO: verify each cell against MODEL-MATRIX.md and deployment/on-device/onnx.mdx. */}
 
 | Runtime | Text | Vision | Audio | Omni | Decision |
 |---|---|---|---|---|---|
@@ -42,12 +42,15 @@ from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 base_id = "LiquidAI/LFM3-1.7B"
-base = AutoModelForCausalLM.from_pretrained(base_id, dtype=torch.bfloat16, trust_remote_code=True)
+base = AutoModelForCausalLM.from_pretrained(
+    base_id, dtype=torch.bfloat16
+)
 model = PeftModel.from_pretrained(base, "./lfm3-sft/adapter")
 
 merged = model.merge_and_unload()
 merged.save_pretrained("./lfm3-sft-merged")
-AutoTokenizer.from_pretrained(base_id, trust_remote_code=True).save_pretrained("./lfm3-sft-merged")
+tokenizer = AutoTokenizer.from_pretrained(base_id)
+tokenizer.save_pretrained("./lfm3-sft-merged")
 ```
 
 </Tab>
@@ -56,15 +59,24 @@ AutoTokenizer.from_pretrained(base_id, trust_remote_code=True).save_pretrained("
 ```python
 import torch
 from peft import PeftModel
-from transformers import AutoModelForImageTextToText, AutoProcessor
+from transformers import (
+    AutoModelForImageTextToText,
+    AutoProcessor,
+)
 
 base_id = "LiquidAI/LFM3-VL-2B"
-base = AutoModelForImageTextToText.from_pretrained(base_id, dtype=torch.bfloat16, trust_remote_code=True)
+base = AutoModelForImageTextToText.from_pretrained(
+    base_id, dtype=torch.bfloat16
+)
 model = PeftModel.from_pretrained(base, "./lfm3-vl-sft/adapter")
 
 merged = model.merge_and_unload()
 merged.save_pretrained("./lfm3-vl-sft-merged")
-AutoProcessor.from_pretrained(base_id, trust_remote_code=True).save_pretrained("./lfm3-vl-sft-merged")
+# The image processor config on the Hub still points to custom code
+processor = AutoProcessor.from_pretrained(
+    base_id, trust_remote_code=True
+)
+processor.save_pretrained("./lfm3-vl-sft-merged")
 ```
 
 </Tab>
@@ -76,12 +88,17 @@ from peft import PeftModel
 from transformers import AutoModelForMultimodalLM, AutoProcessor
 
 base_id = "LiquidAI/LFM3-Audio-2B"  # or "LiquidAI/LFM3-Omni-2B"
-base = AutoModelForMultimodalLM.from_pretrained(base_id, dtype=torch.bfloat16, trust_remote_code=True)
+base = AutoModelForMultimodalLM.from_pretrained(
+    base_id, dtype=torch.bfloat16, trust_remote_code=True
+)
 model = PeftModel.from_pretrained(base, "./lfm3-audio-sft/adapter")
 
 merged = model.merge_and_unload()
 merged.save_pretrained("./lfm3-audio-sft-merged")
-AutoProcessor.from_pretrained(base_id, trust_remote_code=True).save_pretrained("./lfm3-audio-sft-merged")
+processor = AutoProcessor.from_pretrained(
+    base_id, trust_remote_code=True
+)
+processor.save_pretrained("./lfm3-audio-sft-merged")
 ```
 
 </Tab>
@@ -109,8 +126,10 @@ cd llama.cpp
 pip install -r requirements.txt
 cmake -B build && cmake --build build --config Release
 
-python convert_hf_to_gguf.py ../lfm3-sft-merged --outfile lfm3-sft-bf16.gguf --outtype bf16
-./build/bin/llama-quantize lfm3-sft-bf16.gguf lfm3-sft-Q4_K_M.gguf Q4_K_M
+python convert_hf_to_gguf.py ../lfm3-sft-merged \
+    --outfile lfm3-sft-bf16.gguf --outtype bf16
+./build/bin/llama-quantize \
+    lfm3-sft-bf16.gguf lfm3-sft-Q4_K_M.gguf Q4_K_M
 ```
 
 </Tab>
@@ -122,10 +141,12 @@ LFM3 and decision models convert with MLX-VLM. LFM2 and LFM2.5 text models conve
 
 ```bash
 # LFM3 and decision models
-python -m mlx_vlm.convert --hf-path ./lfm3-sft-merged --mlx-path ./lfm3-sft-mlx -q
+python -m mlx_vlm.convert \
+    --hf-path ./lfm3-sft-merged --mlx-path ./lfm3-sft-mlx -q
 
 # LFM2 and LFM2.5 text models
-mlx_lm.convert --hf-path ./lfm25-sft-merged --mlx-path ./lfm25-sft-mlx -q
+mlx_lm.convert \
+    --hf-path ./lfm25-sft-merged --mlx-path ./lfm25-sft-mlx -q
 ```
 
 </Tab>
