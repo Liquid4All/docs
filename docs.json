@@ -156,54 +156,36 @@
             "pages": [
               "lfm/fine-tuning/overview",
               "lfm/fine-tuning/datasets",
-              "lfm/fine-tuning/techniques/cpt",
-              "lfm/fine-tuning/techniques/sft",
-              "lfm/fine-tuning/techniques/antidoom",
-              "lfm/fine-tuning/techniques/dpo",
-              "lfm/fine-tuning/techniques/grpo",
               {
-                "group": "Train",
-                "icon": {"name": "cubes", "style": "light"},
-                "expanded": false,
+                "group": "Techniques",
+                "icon": {"name": "wrench", "style": "light"},
+                "expanded": true,
                 "pages": [
-                  {
-                    "group": "Vision models",
-                    "expanded": false,
-                    "pages": [
-                      "lfm/fine-tuning/notebooks/vision-sft",
-                      "lfm/fine-tuning/notebooks/vision-rlvr"
-                    ]
-                  },
-                  {
-                    "group": "Audio models",
-                    "expanded": false,
-                    "pages": [
-                      "lfm/fine-tuning/notebooks/audio-voice-commands",
-                      "lfm/fine-tuning/notebooks/audio-new-voice"
-                    ]
-                  },
-                  {
-                    "group": "Omni models",
-                    "expanded": false,
-                    "pages": [
-                      "lfm/fine-tuning/notebooks/omni-voice-commands",
-                      "lfm/fine-tuning/notebooks/omni-image-qa"
-                    ]
-                  },
-                  {
-                    "group": "Decision models",
-                    "expanded": false,
-                    "pages": [
-                      "lfm/fine-tuning/notebooks/decision-sft"
-                    ]
-                  }
+                  "lfm/fine-tuning/techniques/cpt",
+                  "lfm/fine-tuning/techniques/sft",
+                  "lfm/fine-tuning/techniques/dpo",
+                  "lfm/fine-tuning/techniques/grpo",
+                  "lfm/fine-tuning/techniques/antidoom"
                 ]
               },
-              "lfm/fine-tuning/after-training/export-and-deploy",
               {
-                "group": "Fine-tuning frameworks",
+                "group": "By modality",
+                "icon": {"name": "cubes", "style": "light"},
+                "expanded": true,
+                "pages": [
+                  "lfm/fine-tuning/notebooks/vision-sft",
+                  "lfm/fine-tuning/notebooks/vision-rlvr",
+                  "lfm/fine-tuning/notebooks/audio-voice-commands",
+                  "lfm/fine-tuning/notebooks/audio-new-voice",
+                  "lfm/fine-tuning/notebooks/omni-voice-commands",
+                  "lfm/fine-tuning/notebooks/omni-image-qa",
+                  "lfm/fine-tuning/notebooks/decision-sft"
+                ]
+              },
+              {
+                "group": "Frameworks",
                 "icon": {"name": "sliders", "style": "light"},
-                "expanded": false,
+                "expanded": true,
                 "pages": [
                   "lfm/fine-tuning/trl",
                   "lfm/fine-tuning/unsloth",

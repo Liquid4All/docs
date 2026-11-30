@@ -1620,11 +1620,11 @@ body:has(.colab-link-header) .colab-link:not(.colab-link-header) {
    Connectors are grey lines with open chevron heads */
 .ft-pipeline {
   --ft-line: 1.5px;
-  --ft-step-height: 96px;
+  --ft-step-height: 76px;
   font-family: Inter, -apple-system, system-ui, sans-serif !important;
   display: flex;
   flex-direction: column;
-  margin: 24px 0 32px !important;
+  margin: 20px 0 28px !important;
 }
 
 .ft-pipeline span,
@@ -1698,7 +1698,8 @@ a.ft-flow-node:hover {
   align-self: center;
 }
 
-.ft-flow-pair > .ft-flow-step {
+.ft-flow-pair > .ft-flow-step,
+.ft-flow-trio > .ft-flow-step {
   width: 100%;
   align-self: stretch;
 }
@@ -1725,7 +1726,20 @@ a.ft-flow-node:hover {
 .ft-flow-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 12px;
+}
+
+.ft-flow-trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ft-flow-note {
+  margin-top: 10px;
+  text-align: center;
+  font-size: var(--lfm-fs-xs) !important;
+  color: var(--lfm-muted) !important;
 }
 
 /* Down arrows: a line with an open chevron at the bottom */
@@ -1760,20 +1774,22 @@ a.ft-flow-node:hover {
 
 @media (max-width: 559px) {
   .ft-pipeline {
-    --ft-step-height: 156px;
+    --ft-step-height: 112px;
   }
 
   .ft-flow-step {
     padding: 10px 8px !important;
   }
 
-  .ft-flow-pair {
+  .ft-flow-pair,
+  .ft-flow-trio {
     grid-template-columns: minmax(0, 1fr);
     justify-items: center;
   }
 
-  .ft-flow-pair > .ft-flow-step {
-    width: calc(50% - 8px);
+  .ft-flow-pair > .ft-flow-step,
+  .ft-flow-trio > .ft-flow-step {
+    width: 100%;
   }
 }
 
@@ -1792,8 +1808,8 @@ a.ft-flow-node:hover {
 
 /* Pills and step 2 boxes share one height */
 .ft-guide .ft-flow-model,
-.ft-flow-quad > .ft-flow-node {
-  min-height: 64px;
+.ft-flow-trio > .ft-flow-check {
+  min-height: 52px;
 }
 
 .ft-guide a.ft-flow-cover {
@@ -1828,14 +1844,8 @@ a.ft-flow-node:hover {
   border-radius: var(--lfm-radius) !important;
 }
 
-/* Step 2: four approaches side by side, fine-tuning last in accent */
-.ft-flow-quad {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.ft-flow-quad > .ft-flow-node {
+/* Step 2: three no-training approaches side by side */
+.ft-flow-trio > .ft-flow-check {
   width: 100%;
   padding: 10px 8px !important;
 }
@@ -1851,9 +1861,5 @@ a.ft-flow-node:hover {
 
   .ft-flow-stage {
     padding: 12px 8px 8px !important;
-  }
-
-  .ft-flow-quad {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
