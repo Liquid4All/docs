@@ -182,10 +182,11 @@
                   "lfm/fine-tuning/notebooks/decision-sft"
                 ]
               },
+              "lfm/fine-tuning/after-training/export-and-deploy",
               {
                 "group": "Fine-tuning frameworks",
                 "icon": {"name": "sliders", "style": "light"},
-                "expanded": true,
+                "expanded": false,
                 "pages": [
                   "lfm/fine-tuning/trl",
                   "lfm/fine-tuning/unsloth",
