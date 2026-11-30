@@ -191,9 +191,19 @@ Start with LoRA: a short LoRA run is the cheapest way to find problems in your d
 - **Rank (`r`)** sets the adapter size. `r=16` is enough to learn a task and output format. Raise it when the model must learn more, such as a new domain: the [continued pre-training guide](/lfm/fine-tuning/techniques/cpt) uses `r=64`.
 - **Alpha (`lora_alpha`)** scales the adapter's update. Setting it to twice the rank is a common starting point.
 
+### Hardware
+
+Training an LFM needs a GPU. With LoRA, the technique guides run on a single GPU, and the [continued pre-training guide](/lfm/fine-tuning/techniques/cpt) runs on the free T4 GPU in Google Colab. How much GPU memory a run needs depends on:
+
+- **Model size**: a bigger model needs more memory. For experiments on a small GPU, start with a small model such as [LFM2.5-350M](/lfm/models/lfm25-350m).
+- **Method**: full fine-tuning needs the most memory, LoRA much less, and QLoRA the least.
+- **Sequence length and batch size**: longer examples and bigger batches need more memory.
+
+The guides assume an NVIDIA GPU. [Liquid Finetune](/lfm/fine-tuning/liquid-finetune) also supports AMD GPUs with ROCm. On a laptop without a supported GPU, open a guide's Colab notebook to train on a cloud GPU. If a run doesn't fit in memory, see [Out of memory during fine-tuning](#troubleshooting).
+
 ### Train the model
 
-Use a GPU that fits your model and method: see [Hardware and memory](/lfm/fine-tuning/hardware). LFMs train with several open-source frameworks. Pick the one that fits your workflow, and pin its library versions so that a run you repeat later gives the same result:
+LFMs train with several open-source frameworks. Pick the one that fits your workflow, and pin its library versions so that a run you repeat later gives the same result:
 
 - [TRL](/lfm/fine-tuning/trl): Hugging Face's trainers for SFT, DPO, and GRPO. The technique pages in this section use it.
 - [Unsloth](/lfm/fine-tuning/unsloth): faster single-GPU training with lower memory use.
