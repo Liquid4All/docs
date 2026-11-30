@@ -55,6 +55,24 @@ For model grids on the model-category pages. Wrap the grid in `model-cards`; the
 </div>
 ```
 
+### Cookbook cards
+
+For the cookbook notebook grids on the fine-tuning framework pages. Wrap the grid in `model-cards cookbook-cards`. The label is the model generation, the icon is the modality (text `comment`, vision `eye`, audio `headphones`, omni `circle-nodes`, decision `scale-balanced`) and sits on the title line, the title is `<technique> (<modality>)`, and the text is the notebook's use case.
+
+```mdx
+<div className="model-cards cookbook-cards">
+<CardGroup cols={2}>
+
+<Card title="CPT (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_cpt_with_trl.ipynb">
+  <Badge shape="pill" color="blue">LFM3</Badge>
+
+  Teach a new language (Turkish) from Wikipedia text.
+</Card>
+
+</CardGroup>
+</div>
+```
+
 ### Use-case tiles
 
 Small gray tiles that list what a model can do. Not clickable (no `href`). 3 columns on model pages, 2 on category pages.

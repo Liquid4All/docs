@@ -14,38 +14,6 @@ LFM2.5 models are fully supported by Unsloth. For comprehensive guides and tutor
 
 Different training methods require specific dataset formats. See [Datasets](/lfm/fine-tuning/datasets) for format requirements for [SFT](/lfm/fine-tuning/datasets#instruction-datasets-sft) and [GRPO](/lfm/fine-tuning/datasets#prompt-only-datasets-grpo).
 
-## Notebooks
-
-Get started quickly with these ready-to-run notebooks. Each page opens its notebook in Colab:
-
-<CardGroup cols={2}>
-
-<Card title="SFT with LoRA" href="/lfm/fine-tuning/notebooks/unsloth-sft">
-  Supervised fine-tuning with parameter-efficient LoRA adapters.
-</Card>
-
-<Card title="GRPO with LoRA" href="/lfm/fine-tuning/notebooks/unsloth-grpo">
-  Reinforcement learning with Group Relative Policy Optimization.
-</Card>
-
-<Card title="CPT Text Completion" href="/lfm/fine-tuning/notebooks/unsloth-cpt-text-completion">
-  Continued pre-training for text completion tasks.
-</Card>
-
-<Card title="CPT Translation" href="/lfm/fine-tuning/notebooks/unsloth-cpt-translation">
-  Continued pre-training for translation tasks.
-</Card>
-
-<Card title="Vision SFT" href="/lfm/fine-tuning/notebooks/unsloth-vision-sft">
-  Supervised fine-tuning for vision models.
-</Card>
-
-<Card title="Decision model SFT" href="/lfm/fine-tuning/notebooks/unsloth-decision-sft">
-  Supervised fine-tuning for decision models.
-</Card>
-
-</CardGroup>
-
 ## Quick Start
 
 ```python
@@ -98,3 +66,49 @@ FastLanguageModel.for_inference(model)
 * [Unsloth Documentation](https://unsloth.ai/docs)
 * [Unsloth LFM2.5 Tutorial](https://unsloth.ai/docs/models/tutorials/lfm2.5)
 * [Liquid AI Cookbook](https://github.com/Liquid4All/cookbook)
+
+## Cookbook notebooks
+
+Ready-to-run Unsloth notebooks in the [Liquid AI Cookbook](https://github.com/Liquid4All/cookbook/tree/main/finetuning/notebooks):
+
+<div className="model-cards cookbook-cards">
+<CardGroup cols={2}>
+
+<Card title="SFT (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_with_unsloth.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Build a general chat assistant (FineTome).
+</Card>
+
+<Card title="RLVR (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_with_unsloth.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Solve math problems with checkable answers (Open R1 Math).
+</Card>
+
+<Card title="CPT (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/cpt_text_completion_with_unsloth.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Write short children's stories (TinyStories).
+</Card>
+
+<Card title="CPT (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/cpt_translation_with_unsloth.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Teach a new language (Korean), then translate into it.
+</Card>
+
+<Card title="SFT (vision)" icon="eye" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_vision_language_model_with_unsloth.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Transcribe handwritten formulas into LaTeX.
+</Card>
+
+<Card title="SFT (decision)" icon="scale-balanced" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_decision_models_with_unsloth.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Route customer support requests by intent (Banking77).
+</Card>
+
+</CardGroup>
+</div>

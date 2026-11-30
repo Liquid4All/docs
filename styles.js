@@ -622,6 +622,31 @@
       margin: 0.375rem 0 0 !important;
     }
 
+    /* Cookbook cards: label row, then modality icon and title on one line */
+    .cookbook-cards [data-component-part="card-content-container"] {
+      display: grid !important;
+      grid-template-columns: auto 1fr;
+      column-gap: 0.5rem;
+      align-items: center;
+    }
+
+    .cookbook-cards .card div:has(> [data-component-part="card-title"]) {
+      display: contents !important;
+    }
+
+    .cookbook-cards [data-component-part="card-content"] > * {
+      grid-column: 1 / -1;
+    }
+
+    .cookbook-cards [data-component-part="card-icon"] {
+      grid-column: 1;
+    }
+
+    .cookbook-cards [data-component-part="card-title"] {
+      grid-column: 2;
+      margin-top: 0 !important;
+    }
+
     /* Left sidebar - collapsible groups (e.g. "Liquid Foundation Models") are buttons, not links */
     .sidebar-group a,
     .sidebar-group button {

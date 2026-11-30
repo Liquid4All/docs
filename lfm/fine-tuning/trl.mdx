@@ -73,18 +73,98 @@ For managed configs, distributed launch, evaluation, and export, see [Liquid Fin
 
 ## LFM2.5 and LFM2
 
-Keep older models when a smaller footprint, larger MoE, Japanese specialization, or an established deployment is the reason for choosing them. Use their own chat templates and module names. The text trainer structure above can be adapted, but a successful LFM3 smoke test does not certify every older model or training method.
-
-These notebooks retain their named LFM2/LFM2.5 recipes and environments:
-
-- [LFM2.5 text SFT](https://github.com/Liquid4All/docs/blob/main/notebooks/💧_LFM2_5_SFT_with_TRL.ipynb)
-- [LFM2.5 vision SFT](https://github.com/Liquid4All/docs/blob/main/notebooks/💧_LFM2_5_VL_SFT_with_TRL.ipynb)
-- [LFM2 DPO](https://github.com/Liquid4All/docs/blob/main/notebooks/💧_LFM2_DPO_with_TRL.ipynb)
-
-Their model names describe their scope; changing the ID does not make them LFM3 recipes. Follow the [migration guide](/guides/migration-guide#fine-tuning) when selecting adapters and training formats.
+Keep older models when a smaller footprint, larger MoE, Japanese specialization, or an established deployment is the reason for choosing them. Use their own chat templates and module names. The text trainer structure above can be adapted, but a successful LFM3 smoke test does not certify every older model or training method. Follow the [migration guide](/guides/migration-guide#fine-tuning) when selecting adapters and training formats.
 
 ## Vision, audio, omni, and preference training
 
 Multimodal training needs a processor, modality-aware data collator, and a compatible trainer. The text-only smoke test above is not an LFM3-VL, Audio, or Omni training recipe. Start with the selected model's [training path](/lfm/models/complete-library#complete-model-matrix) and upstream examples.
 
 [DPO](https://huggingface.co/docs/trl/dpo_trainer) uses preference pairs rather than SFT conversations; [GRPO](https://huggingface.co/docs/trl/grpo_trainer) additionally needs a verifiable reward and a compatible generation backend. Check architecture support in both the trainer and the rollout engine before reusing an older recipe.
+
+## Cookbook notebooks
+
+Ready-to-run TRL notebooks in the [Liquid AI Cookbook](https://github.com/Liquid4All/cookbook/tree/main/finetuning/notebooks):
+
+<div className="model-cards cookbook-cards">
+<CardGroup cols={2}>
+
+<Card title="CPT (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_cpt_with_trl.ipynb">
+  <Badge shape="pill" color="blue">LFM3</Badge>
+
+  Teach a new language (Turkish) from Wikipedia text.
+</Card>
+
+<Card title="SFT (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_sft_with_trl.ipynb">
+  <Badge shape="pill" color="blue">LFM3</Badge>
+
+  Extract JSON from emails, receipts, and forms.
+</Card>
+
+<Card title="DPO (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_dpo_with_trl.ipynb">
+  <Badge shape="pill" color="blue">LFM3</Badge>
+
+  Answer only from retrieved documents, or say "I don't know."
+</Card>
+
+<Card title="RLVR (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_grpo_with_trl.ipynb">
+  <Badge shape="pill" color="blue">LFM3</Badge>
+
+  Pick the right tools for an on-phone assistant.
+</Card>
+
+<Card title="SFT (vision)" icon="eye" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_vl_sft_with_trl.ipynb">
+  <Badge shape="pill" color="blue">LFM3</Badge>
+
+  Read receipt photos into JSON.
+</Card>
+
+<Card title="RLVR (vision)" icon="eye" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_vl_grpo_with_trl.ipynb">
+  <Badge shape="pill" color="blue">LFM3</Badge>
+
+  Transcribe formula images into LaTeX.
+</Card>
+
+<Card title="SFT (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_with_trl.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Build a general chat assistant (SmolTalk).
+</Card>
+
+<Card title="DPO (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/dpo_with_trl.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Align answers with human preferences (ORPO-DPO mix).
+</Card>
+
+<Card title="RLVR (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_with_trl_ifstruct.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Make outputs follow a JSON schema (IFStruct).
+</Card>
+
+<Card title="RLVR (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_for_verifiable_tasks.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Solve math problems with checkable answers (NuminaMath).
+</Card>
+
+<Card title="Antidoom (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/antidoom_with_trl.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Stop a reasoning model from looping on the same phrase.
+</Card>
+
+<Card title="SFT (vision)" icon="eye" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_vision_language_model_with_trl.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Answer questions about medical images.
+</Card>
+
+<Card title="SFT (decision)" icon="scale-balanced" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_decision_models_with_trl.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Route customer support requests by intent (Banking77).
+</Card>
+
+</CardGroup>
+</div>
