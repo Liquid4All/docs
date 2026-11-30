@@ -1,6 +1,6 @@
 ---
 title: "Antidoom"
-description: "Reduce doom loops, where a small reasoning model repeats itself until the context runs out, with TRL."
+description: "Fine-tune LFM reasoning models to stop repeating themselves with Antidoom: build single-token preference pairs, train a LoRA adapter with TRL, evaluate it, and export it."
 ---
 
 {/* Converted from finetuning/notebooks/antidoom_with_trl.ipynb in Liquid4All/cookbook by scripts/convertNotebooks.ts. Edited by hand since; sync changes back to the notebook. */}
@@ -11,61 +11,67 @@ description: "Reduce doom loops, where a small reasoning model repeats itself un
   </a>
 </div>
 
-This guide runs the [Antidoom](https://github.com/Liquid4All/antidoom) training pipeline on [LFM2.5-1.2B-Base](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Base) with [TRL](https://github.com/huggingface/trl) and LoRA. It detects doom loops in the model's own generations, builds single-token preference pairs from them, trains the model with Final Token Preference Optimization (FTPO), and compares the doom-loop rate before and after training.
+**Antidoom** is a training pipeline that removes doom loops from small reasoning models. In a doom loop, the model repeats the same phrase over and over until it runs out of tokens, without reaching an answer. Antidoom removes this failure mode without teaching the model anything new about the task, so its reasoning ability stays intact.
 
-Small reasoning models can get stuck in **doom loops**: the model repeats the same phrase over and over until the context window runs out, without reaching an answer. Antidoom removes this failure mode without teaching the model anything new about the task, so its reasoning ability stays intact.
+**Use Antidoom when** a reasoning model gets stuck in doom loops. They are most common in small models that generate long chains of thought, especially on hard problems, and greedy or low-temperature sampling makes them worse. A repetition penalty at inference time is only a band-aid: it can lower the model's quality and doesn't remove the cause. Reinforcement learning can fix loops too, but it needs calibrated rewards and costly online rollouts, while Antidoom trains offline, on single tokens. Don't use it on a model that doesn't loop: many recent LFMs already went through Antidoom training, so check the model card first.
 
 ## How Antidoom works
 
-Antidoom is a training pipeline that removes **doom loops**: a block of text that the model repeats exactly, four times or more, until it consumes the whole token budget. For example, a model solving a math problem might start repeating:
+A doom loop is a block of text that the model repeats exactly, four times or more, until it consumes the whole token budget. For example, a model solving a math problem might start repeating:
 
 ```
 ...Let me reconsider. Wait, actually...Let me reconsider. Wait, actually...
 ```
 
-Antidoom learns from the model's own generations: at the token where each loop starts, it takes the looping token as rejected and the model's plausible alternatives as chosen. Training moves probability from the looping token to the alternatives and leaves the rest of the model's predictions close to the original, so its reasoning ability stays intact.
-
-In the [fine-tuning pipeline](/lfm/fine-tuning/overview), Antidoom sits next to supervised fine-tuning, but it doesn't teach a task: it only removes one failure mode, from a model that already reasons.
-
-### When to use Antidoom
-
-Use Antidoom when a reasoning model gets stuck in doom loops. They are most common in small models that generate long chains of thought, especially on long traces and hard problems. Small models without reasoning don't produce the long outputs where loops occur, and larger reasoning models tend not to get stuck. Low-temperature and greedy sampling make loops worse, because the model has no random exit once a loop starts.
-
-A `repetition_penalty` at inference time is only a band-aid: it can lower the model's quality, and it doesn't remove the cause. Reinforcement learning can fix loops too, but it needs calibrated rewards and costly online rollouts. Antidoom is cheaper: it trains offline, on single tokens. On Liquid AI's internal evaluation suite, it reduced doom loops from 12.19% to 0.97% for LFM2.5-1.2B-Base, training on 5,000 samples. The [Antidoom blog post](https://www.liquid.ai/blog/antidoom) reports a drop from 10.2% to 1.4% on hard math and coding prompts for an early LFM2.5-2.6B checkpoint, and from 22.9% to 1% under greedy sampling for Qwen3.5-4B.
-
-Don't use Antidoom on a model that doesn't loop. Some LFM models already went through Antidoom training, including LFM2.5-1.2B-Instruct, LFM2.5-1.2B-Thinking, LFM2.5-2.6B, and newer models. This guide uses LFM2.5-1.2B-Base, which hasn't.
-
-### The Antidoom pipeline
-
 Antidoom trains on the exact token where each loop starts, in three steps:
 
-1. **Detect** doom loops in the model's own generations. A loop is a section that repeats at least four times over at least 60 characters.
-2. **Extract** the rejected token, the first token of the first repeat, and up to 20 plausible alternatives from the model's top-k predictions at that position as chosen tokens.
-3. **Train** with Final Token Preference Optimization (FTPO), which pushes probability from the looping token to the alternatives while keeping all other token probabilities close to the original model.
+1. **Detect** doom loops in the model's own generations: a section that repeats at least four times over at least 60 characters.
+2. **Extract** the looping token, the first token of the first repeat, as rejected, and up to 20 plausible alternatives from the model's top predictions at that position as chosen.
+3. **Train** with Final Token Preference Optimization (FTPO), which moves probability from the looping token to the alternatives and keeps all other predictions close to the original model.
 
-### FTPO compared with DPO
+<div className="ft-tokens" role="img" aria-label="The context of a looping trace gets no loss; at the next token, the looping token is rejected and plausible alternatives are chosen">
+  <div className="ft-tokens-group">
+    <div className="ft-tokens-row">
+      <span className="ft-token ft-token-masked">Let</span>
+      <span className="ft-token ft-token-masked">me</span>
+      <span className="ft-token ft-token-masked">reconsider.</span>
+      <span className="ft-token ft-token-masked">Wait,</span>
+      <span className="ft-token ft-token-masked">actually...</span>
+    </div>
+    <span className="ft-tokens-label">Context: no loss</span>
+  </div>
+  <div className="ft-tokens-group">
+    <div className="ft-tokens-row">
+      <span className="ft-token ft-token-rejected">Let</span>
+      <span className="ft-token ft-token-loss">So</span>
+      <span className="ft-token ft-token-loss">The</span>
+      <span className="ft-token ft-token-loss">Therefore</span>
+    </div>
+    <span className="ft-tokens-label">Next token: looping token rejected, alternatives chosen</span>
+  </div>
+</div>
 
-FTPO is a preference method like [DPO](/lfm/fine-tuning/techniques/dpo): it learns from chosen and rejected outputs, measured against a frozen reference model. It differs in four ways:
+On Liquid AI's internal evaluation suite, Antidoom reduced doom loops from 12.19% to 0.97% on the base model in this guide, training on 5,000 samples. The [Antidoom blog post](https://www.liquid.ai/blog/antidoom) reports a drop from 10.2% to 1.4% on hard math and coding prompts for an early checkpoint of a larger LFM, and from 22.9% to 1% under greedy sampling for a 4B model from another model family.
 
-- **Single-token loss**: instead of comparing full sequences, FTPO trains only the one position where the loop starts.
-- **Multiple chosen tokens**: each example has up to 20 alternatives, and the model learns to prefer any of them over the looping token. Once an alternative wins by a comfortable margin, a soft margin clip turns its gradient off.
-- **Logit-space penalty**: FTPO measures drift from the reference model on the raw logits, without a softmax.
-- **Two-part regularization**: the chosen and rejected logits can move more freely, while the rest of the vocabulary is held closer to the reference model.
+## Fine-tune LFM with Antidoom
 
-## How to fine-tune with Antidoom
+This guide trains a base model to stop looping. It detects doom loops in the model's own generations, builds single-token preference pairs from them, and trains the model with FTPO, using [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning). It compares the doom-loop rate before and after training. The base model hasn't been through Antidoom training, so it still loops.
 
-The steps below run the full pipeline on LFM2.5-1.2B-Base, from loading the model to saving the merged result. Run them in order in the [Colab notebook](https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/antidoom_with_trl.ipynb) or your own environment.
+Run the steps in order in the [Colab notebook](https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/antidoom_with_trl.ipynb) or your own environment.
 
 ### Preparation
 
 <Note>
-  **Hardware**: you need a GPU. In Colab, select one in **Runtime** > **Change runtime type**. Training on the precomputed dataset takes about 40 minutes on an A100. You also need a Hugging Face account to download the model and datasets.
+  **Hardware**: you need a GPU. In Colab, select one in **Runtime** > **Change runtime type**. Training on the precomputed dataset takes about 40 minutes on an A100. You also need a Hugging Face account to download the model and datasets. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
 </Note>
 
 Install the libraries, pinned to the versions this guide was tested with:
 
 ```python
-!pip install -qqq "torch==2.14.1" "torchao==0.18.0" "trl==1.16.0" "transformers==5.24.1" "peft==0.21.2" "accelerate==1.15.0" "datasets==5.1.0" "huggingface-hub==2.3.0" "matplotlib==3.11.2" --progress-bar off
+!pip install -qqq --progress-bar off \
+    "torch==2.14.1" "torchao==0.18.0" "trl==1.16.0" \
+    "transformers==5.24.1" "peft==0.21.2" "accelerate==1.15.0" \
+    "datasets==5.1.0" "huggingface-hub==2.3.0" "matplotlib==3.11.2"
 ```
 
 Check the installed versions:
@@ -82,28 +88,25 @@ print(f"TRL version: {trl.__version__}")
 
 ### Step 1: Load the model
 
-Load [LFM2.5-1.2B-Base](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Base) and its tokenizer.
+Load the model and its tokenizer.
 
 ```python
-from transformers import AutoTokenizer, AutoModelForCausalLM
+from transformers import (
+    AutoTokenizer,
+    AutoModelForCausalLM,
+    BitsAndBytesConfig,
+)
 
-# Model to fine-tune
 model_id = "LiquidAI/LFM2.5-1.2B-Base"
 
-print("Loading tokenizer...")
 tokenizer = AutoTokenizer.from_pretrained(model_id)
-
-print("Loading model...")
 model = AutoModelForCausalLM.from_pretrained(
     model_id,
     device_map="auto",
     dtype="auto",
+    # QLoRA: load the frozen weights in 4-bit (needs bitsandbytes)
+    # quantization_config=BitsAndBytesConfig(load_in_4bit=True),
 )
-
-print("Model loaded successfully!")
-print(f"Parameters: {model.num_parameters():,}")
-print(f"Vocab size: {len(tokenizer)}")
-print(f"Model size: ~{model.num_parameters() * 2 / 1e9:.1f} GB (bfloat16)")
 ```
 
 ### Step 2: Detect doom loops
@@ -111,7 +114,7 @@ print(f"Model size: ~{model.num_parameters() * 2 / 1e9:.1f} GB (bfloat16)")
 The pipeline uses a fingerprint-based repetition detector, adapted from [`antidoom/repetition.py`](https://github.com/Liquid4All/antidoom/blob/main/src/antidoom/repetition.py). It slides a small fingerprint window across the text, and when it finds two matching fingerprints, it checks whether the gap between them is a repeating period. The data generation in Step 3 and the evaluation in Step 5 both use it.
 
 ```python
-# Adapted from https://github.com/Liquid4All/antidoom/blob/main/src/antidoom/repetition.py
+# Adapted from repetition.py in the Antidoom repository
 from dataclasses import dataclass
 
 @dataclass(frozen=True)
@@ -126,13 +129,18 @@ class RepeatHit:
     def repeat_start(self):
         return self.start + self.period
 
-def _verify_repetition_at(text, start_pos, period, min_repeats, min_total_repeated):
+def _verify_repetition_at(
+    text, start_pos, period, min_repeats, min_total_repeated
+):
     if period < 1 or start_pos < 0 or start_pos + period > len(text):
         return False, None
     pattern = text[start_pos : start_pos + period]
     reps = 0
     pos = start_pos
-    while pos + period <= len(text) and text[pos : pos + period] == pattern:
+    while (
+        pos + period <= len(text)
+        and text[pos : pos + period] == pattern
+    ):
         reps += 1
         pos += period
     end_pos = pos
@@ -143,8 +151,12 @@ def _verify_repetition_at(text, start_pos, period, min_repeats, min_total_repeat
         pos -= period
     total = reps * period
     if reps >= min_repeats and total >= min_total_repeated:
-        snippet = pattern if len(pattern) <= 100 else pattern[:100] + "..."
-        return True, RepeatHit(start_pos, end_pos, period, reps, snippet)
+        snippet = (
+            pattern if len(pattern) <= 100 else pattern[:100] + "..."
+        )
+        return True, RepeatHit(
+            start_pos, end_pos, period, reps, snippet
+        )
     return False, None
 
 def find_inner_repetition(
@@ -170,8 +182,11 @@ def find_inner_repetition(
             candidate_period = abs(other_pos - sample_pos)
             if min_period <= candidate_period <= max_period:
                 found, hit = _verify_repetition_at(
-                    text, min(sample_pos, other_pos), candidate_period,
-                    min_repeats=min_repeats, min_total_repeated=min_total_repeated,
+                    text,
+                    min(sample_pos, other_pos),
+                    candidate_period,
+                    min_repeats=min_repeats,
+                    min_total_repeated=min_total_repeated,
                 )
                 if found:
                     return True, hit
@@ -198,28 +213,32 @@ print(f"   Repeating pattern: '{hit.snippet}'")
 print(f"   Repeats: {hit.repeats} times")
 
 # Test 2: No doom loop
-clean_output = "Let me think step by step. First, 2+2=4. Then 4*3=12. So the answer is 12."
+clean_output = (
+    "Let me think step by step. First, 2+2=4. Then 4*3=12. "
+    "So the answer is 12."
+)
 
 found, _ = find_inner_repetition(clean_output)
 print(f"\nClean output — doom loop detected: {found}")
 ```
 
-### Step 3: Prepare the dataset
+### Step 3: Prepare and format the dataset for Antidoom
 
-Each FTPO example holds the prompt and the generation up to the loop (`prompt_ids`), the looping token (`rejected_token_id`), and the alternatives (`chosen_ids`). There are two ways to get this data:
+Each FTPO example holds the prompt and the generation up to the loop (`prompt_ids`), the looping token (`rejected_token_id`), and the alternatives (`chosen_ids`). The pairs come from the model's own generations, so you don't label anything: the run reported on this page trained on 5,000 samples. There are two ways to get this data:
 
-- **Option A (recommended)**: load precomputed FTPO pairs from [`LiquidAI/antidoom-mix-v1.0-LFM2.5-1.2B-Base`](https://huggingface.co/datasets/LiquidAI/antidoom-mix-v1.0-LFM2.5-1.2B-Base). This is fast and lets you go straight to training, but it only works for LFM2.5-1.2B-Base.
+- **Option A (recommended)**: load precomputed FTPO pairs from [`LiquidAI/antidoom-mix-v1.0-LFM2.5-1.2B-Base`](https://huggingface.co/datasets/LiquidAI/antidoom-mix-v1.0-LFM2.5-1.2B-Base). This is fast and lets you go straight to training, but it only works for the model in this guide.
 - **Option B**: generate FTPO pairs from scratch, from the looping-prone prompts in [`LiquidAI/antidoom-mix-v1.0`](https://huggingface.co/datasets/LiquidAI/antidoom-mix-v1.0). This is much slower and needs more compute, but it shows the full pipeline and works for your own model.
 
 ```python
 # Option A: Load precomputed FTPO data (recommended)
 from datasets import load_dataset
 
-print("Loading FTPO dataset...")
-dataset_ftpo = load_dataset("LiquidAI/antidoom-mix-v1.0-LFM2.5-1.2B-Base", split="train")
+dataset_ftpo = load_dataset(
+    "LiquidAI/antidoom-mix-v1.0-LFM2.5-1.2B-Base", split="train"
+)
 ```
 
-To use Option B instead, uncomment its code and skip the Option A cell. It samples at a very low temperature on purpose, because near-greedy sampling makes the model loop. For an early LFM2.5-2.6B checkpoint, the blog post reports about an hour of data generation on 8 MI325 GPUs.
+To use Option B instead, uncomment its code and skip the Option A cell. It samples at a very low temperature on purpose, because near-greedy sampling makes the model loop. For an early checkpoint of a larger model, the blog post reports about an hour of data generation on 8 MI325 GPUs.
 
 <Accordion title="Generate FTPO data from scratch">
 
@@ -231,67 +250,108 @@ To use Option B instead, uncomment its code and skip the Option A cell. It sampl
 # Prompt template for base models
 # PROMPT_TEMPLATE = (
 #     "{prompt}\n\n"
-#     'Think through the problem step by step, then respond with your final answer as "Answer: <your answer>".'
+#     "Think through the problem step by step, then respond with "
+#     'your final answer as "Answer: <your answer>".'
 # )
 
 # Generate completions and detect doom loops
 # NUM_PROMPTS = 200
 
-# src_dataset = load_dataset("LiquidAI/antidoom-mix-v1.0", split="train").shuffle(seed=42)
-# prompts = src_dataset.select(range(min(NUM_PROMPTS, len(src_dataset))))
+# src_dataset = load_dataset(
+#     "LiquidAI/antidoom-mix-v1.0", split="train"
+# ).shuffle(seed=42)
+# prompts = src_dataset.select(
+#     range(min(NUM_PROMPTS, len(src_dataset)))
+# )
 
 # doom_results, clean_results = [], []
 # for sample in tqdm(prompts, desc="Generating"):
-#     formatted = PROMPT_TEMPLATE.format(prompt=sample["conversations"][0]["value"])
-#     input_ids = tokenizer(formatted, return_tensors="pt").input_ids.to(model.device)
+#     formatted = PROMPT_TEMPLATE.format(
+#         prompt=sample["conversations"][0]["value"]
+#     )
+#     input_ids = tokenizer(
+#         formatted, return_tensors="pt"
+#     ).input_ids.to(model.device)
 #     with torch.no_grad():
 #         output = model.generate(
-#             input_ids, max_new_tokens=4000,
-#             do_sample=True, temperature=0.01, top_k=50, top_p=1.0,
+#             input_ids,
+#             max_new_tokens=4000,
+#             do_sample=True,
+#             temperature=0.01,
+#             top_k=50,
+#             top_p=1.0,
 #         )
-#     generated_ids = output[0][input_ids.shape[1]:]
-#     generated_text = tokenizer.decode(generated_ids, skip_special_tokens=True)
+#     prompt_length = input_ids.shape[1]
+#     generated_ids = output[0][prompt_length:]
+#     generated_text = tokenizer.decode(
+#         generated_ids, skip_special_tokens=True
+#     )
 #     found, hit = find_inner_repetition(generated_text)
 #     result = {
-#         "full_prompt": formatted, "input_ids": input_ids[0],
-#         "generated_ids": generated_ids, "hit": hit,
+#         "full_prompt": formatted,
+#         "input_ids": input_ids[0],
+#         "generated_ids": generated_ids,
+#         "hit": hit,
 #     }
 #     (doom_results if found else clean_results).append(result)
 
 # total = len(doom_results) + len(clean_results)
-# print(f"Doom loops: {len(doom_results)}/{total} ({len(doom_results)/total:.1%})")
+# doom_count = len(doom_results)
+# share = doom_count / total
+# print(f"Doom loops: {doom_count}/{total} ({share:.1%})")
 
 # Extract FTPO pairs
 # def find_rejected_token_index(generated_ids, hit):
-#     gen_text = tokenizer.decode(generated_ids, skip_special_tokens=True)
+#     gen_text = tokenizer.decode(
+#         generated_ids, skip_special_tokens=True
+#     )
 #     char_pos = hit.repeat_start
 #     while char_pos < len(gen_text) and gen_text[char_pos].isspace():
 #         char_pos += 1
 #     if char_pos >= len(gen_text):
 #         return None
 #     for i in range(len(generated_ids)):
-#         if len(tokenizer.decode(generated_ids[: i + 1], skip_special_tokens=True)) > char_pos:
+#         if (
+#             len(
+#                 tokenizer.decode(
+#                     generated_ids[: i + 1], skip_special_tokens=True
+#                 )
+#             )
+#             > char_pos
+#         ):
 #             return i
 #     return None
 
 # ftpo_pairs = []
 # for result in tqdm(doom_results, desc="Extracting FTPO pairs"):
-#     reject_idx = find_rejected_token_index(result["generated_ids"], result["hit"])
+#     reject_idx = find_rejected_token_index(
+#         result["generated_ids"], result["hit"]
+#     )
 #     if reject_idx is None or reject_idx == 0:
 #         continue
-#     context_ids = torch.cat([result["input_ids"], result["generated_ids"][:reject_idx]])
+#     context_ids = torch.cat(
+#         [result["input_ids"], result["generated_ids"][:reject_idx]]
+#     )
 #     with torch.no_grad():
-#         logits = model(context_ids.unsqueeze(0).to(model.device)).logits[0, -1, :]
+#         logits = model(
+#             context_ids.unsqueeze(0).to(model.device)
+#         ).logits[0, -1, :]
 #     rejected_id = result["generated_ids"][reject_idx].item()
-#     chosen_ids = [t for t in logits.topk(50).indices.tolist()
-#                   if t != rejected_id and len(tokenizer.decode([t]).strip()) >= 1][:20]
+#     chosen_ids = [
+#         t
+#         for t in logits.topk(50).indices.tolist()
+#         if t != rejected_id
+#         and len(tokenizer.decode([t]).strip()) >= 1
+#     ][:20]
 #     if chosen_ids:
-#         ftpo_pairs.append({
-#             "full_prompt": result["full_prompt"],
-#             "prompt_ids": context_ids.tolist(),
-#             "chosen_ids": chosen_ids,
-#             "rejected_token_id": rejected_id,
-#         })
+#         ftpo_pairs.append(
+#             {
+#                 "full_prompt": result["full_prompt"],
+#                 "prompt_ids": context_ids.tolist(),
+#                 "chosen_ids": chosen_ids,
+#                 "rejected_token_id": rejected_id,
+#             }
+#         )
 
 # dataset_ftpo = HFDataset.from_list(ftpo_pairs)
 ```
@@ -303,14 +363,20 @@ Split the data into training and evaluation sets, and find the longest sequence 
 ```python
 dataset_ftpo = dataset_ftpo.shuffle(seed=42)
 dataset_ftpo = dataset_ftpo.train_test_split(test_size=0.1, seed=42)
-train_dataset_ftpo, eval_dataset_ftpo = dataset_ftpo['train'], dataset_ftpo['test']
+train_dataset_ftpo, eval_dataset_ftpo = (
+    dataset_ftpo["train"],
+    dataset_ftpo["test"],
+)
 
-max_seq_length = max(
-    max(len(row["prompt_ids"]) for row in train_dataset_ftpo),
-    max(len(row["prompt_ids"]) for row in eval_dataset_ftpo),
-) + 1
+max_seq_length = (
+    max(
+        max(len(row["prompt_ids"]) for row in train_dataset_ftpo),
+        max(len(row["prompt_ids"]) for row in eval_dataset_ftpo),
+    )
+    + 1
+)
 
-print("FTPO Dataset loaded:")
+print("FTPO dataset:")
 print(f"   Train samples: {len(train_dataset_ftpo)}")
 print(f"   Eval samples: {len(eval_dataset_ftpo)}")
 
@@ -322,12 +388,19 @@ print(f"   Chosen IDs: {sample['chosen_ids']}")
 print(f"   Rejected Token ID: {sample['rejected_token_id']}")
 ```
 
-### Step 4: Train the model
+### Step 4: Train the model with Antidoom
 
-FTPO is implemented as a [`DPOTrainer` subclass](https://huggingface.co/docs/trl/main/en/customization#change-the-training-objective) with a custom `compute_loss`, adapted from [`reference_ftpo_trainer.py`](https://github.com/Liquid4All/antidoom/blob/main/src/antidoom/reference_ftpo_trainer.py) in the Antidoom repository. The loss combines the single-token preference loss with the stability penalty described in [FTPO compared with DPO](#ftpo-compared-with-dpo).
+FTPO is a preference method like [DPO](/lfm/fine-tuning/techniques/dpo): it learns from chosen and rejected outputs, measured against a frozen reference model. It differs in four ways:
+
+- **Single-token loss**: instead of comparing full sequences, FTPO trains only the one position where the loop starts.
+- **Multiple chosen tokens**: each example has up to 20 alternatives, and the model learns to prefer any of them over the looping token. Once an alternative wins by a comfortable margin, a soft margin clip turns its gradient off.
+- **Logit-space penalty**: FTPO measures drift from the reference model on the raw logits, without a softmax.
+- **Two-part regularization**: the chosen and rejected logits can move more freely, while the rest of the vocabulary is held closer to the reference model.
+
+This guide implements FTPO as a [`DPOTrainer` subclass](https://huggingface.co/docs/trl/main/en/customization#change-the-training-objective) with a custom `compute_loss`, adapted from [`reference_ftpo_trainer.py`](https://github.com/Liquid4All/antidoom/blob/main/src/antidoom/reference_ftpo_trainer.py) in the Antidoom repository. The loss combines the single-token preference loss with the stability penalty.
 
 ```python
-# Adapted from https://github.com/Liquid4All/antidoom/blob/main/src/antidoom/reference_ftpo_trainer.py
+# Adapted from reference_ftpo_trainer.py in the Antidoom repo
 
 import torch.nn.functional as F
 from collections import defaultdict
@@ -338,9 +411,9 @@ class FTPOTrainer(DPOTrainer):
     """
     Reference FTPO trainer used by the Antidoom pipeline.
 
-    Subclasses DPOTrainer, overrides compute_loss to train a single token
-    position per example. Adapted from:
-    https://github.com/Liquid4All/antidoom/blob/main/src/antidoom/reference_ftpo_trainer.py
+    Subclasses DPOTrainer and overrides compute_loss to train a
+    single token position per example. Adapted from
+    reference_ftpo_trainer.py in the Antidoom repository.
     """
 
     def __init__(self, *args, **kwargs):
@@ -348,7 +421,9 @@ class FTPOTrainer(DPOTrainer):
         super().__init__(*args, **kwargs)
         self.ftpo_max_length = ftpo_max_length
         pad_id = tokenizer.pad_token_id
-        self.ftpo_pad_token_id = pad_id if pad_id is not None else tokenizer.eos_token_id
+        self.ftpo_pad_token_id = (
+            pad_id if pad_id is not None else tokenizer.eos_token_id
+        )
         self._ftpo_stored_metrics = {
             "train": defaultdict(list),
             "eval": defaultdict(list),
@@ -359,16 +434,24 @@ class FTPOTrainer(DPOTrainer):
     @contextmanager
     def _ftpo_null_ref_context(self, model):
         # Simplified from the reference:
-        # removed named-adapter switching (ref_adapter_name / model_adapter_name) since we use a single LoRA adapter
-        # removed null_ref_context probe since DPOTrainer doesn't expose it as of TRL 1.13.0.
+        # - removed named-adapter switching (ref_adapter_name /
+        #   model_adapter_name), since this guide uses a single
+        #   LoRA adapter
+        # - removed the null_ref_context probe, since DPOTrainer
+        #   doesn't expose it as of TRL 1.13.0
         accelerator = getattr(self, "accelerator", None)
-        unwrapped_model = accelerator.unwrap_model(model) if accelerator is not None else model
+        unwrapped_model = (
+            accelerator.unwrap_model(model)
+            if accelerator is not None
+            else model
+        )
         with unwrapped_model.disable_adapter():
             yield
 
     # Simplified from the reference:
-    # removed the store_metrics probe (DPOTrainer doesn't expose it as of TRL 1.13.0).
-    # Metrics are accumulated here and flushed in the log override below.
+    # removed the store_metrics probe (DPOTrainer doesn't expose
+    # it as of TRL 1.13.0). Metrics are accumulated here and
+    # flushed in the log override below.
     def _store_ftpo_metrics(self, metrics, train_eval="train"):
         for key, value in metrics.items():
             if torch.is_tensor(value):
@@ -379,7 +462,11 @@ class FTPOTrainer(DPOTrainer):
 
     def log(self, logs, *args, **kwargs):
         logs = dict(logs)
-        train_eval = "eval" if any(key.startswith("eval") for key in logs) else "train"
+        train_eval = (
+            "eval"
+            if any(key.startswith("eval") for key in logs)
+            else "train"
+        )
         stored = self._ftpo_stored_metrics.get(train_eval, {})
         prefix = "" if train_eval == "train" else f"{train_eval}_"
         for key, values in stored.items():
@@ -393,39 +480,49 @@ class FTPOTrainer(DPOTrainer):
         max_len = self.ftpo_max_length
         batch_sz = len(features)
 
-        prompt_ids = torch.full((batch_sz, max_len), pad_id, dtype=torch.long)
+        prompt_ids = torch.full(
+            (batch_sz, max_len), pad_id, dtype=torch.long
+        )
         attention_ms = torch.zeros_like(prompt_ids, dtype=torch.bool)
 
         for i, feat in enumerate(features):
             seq = torch.tensor(feat["prompt_ids"], dtype=torch.long)
             if seq.size(0) + 1 > max_len:
                 raise ValueError(
-                    "FTPO sample exceeds max_seq_length; overlength samples must be "
-                    "discarded before collation, not truncated"
+                    "FTPO sample exceeds max_seq_length; "
+                    "overlength samples must be discarded "
+                    "before collation, not truncated"
                 )
-            prompt_ids[i, -seq.size(0) :] = seq
-            attention_ms[i, -seq.size(0) :] = True
+            n = seq.size(0)
+            prompt_ids[i, -n:] = seq
+            attention_ms[i, -n:] = True
 
         batch = dict(
             prompt_ids=prompt_ids,
             attention_mask=attention_ms,
-            rejected_token_id=torch.tensor([f["rejected_token_id"] for f in features]),
+            rejected_token_id=torch.tensor(
+                [f["rejected_token_id"] for f in features]
+            ),
         )
 
         max_c = max(len(f["chosen_ids"]) for f in features)
-        chosen_pad = torch.full((batch_sz, max_c), pad_id, dtype=torch.long)
+        chosen_pad = torch.full(
+            (batch_sz, max_c), pad_id, dtype=torch.long
+        )
         chosen_mask = torch.zeros_like(chosen_pad, dtype=torch.bool)
         for i, f in enumerate(features):
             ids = torch.tensor(f["chosen_ids"], dtype=torch.long)
-            chosen_pad[i, : ids.size(0)] = ids
-            chosen_mask[i, : ids.size(0)] = True
+            n = ids.size(0)
+            chosen_pad[i, :n] = ids
+            chosen_mask[i, :n] = True
         batch.update(chosen_ids=chosen_pad, chosen_mask=chosen_mask)
 
         return batch
 
     def compute_loss(self, model, inputs, return_outputs=False, **_):
         lambda_mse_target = getattr(self, "lambda_mse_target", 0.05)
-        tau_mse_target = getattr(self, "tau_mse_target", 0.5)  # reference code defaults to 1.0; 0.5 matches default.yaml
+        # The reference code defaults to 1.0; 0.5 matches default.yaml
+        tau_mse_target = getattr(self, "tau_mse_target", 0.5)
         lambda_mse = getattr(self, "lambda_mse", 0.4)
         clip_epsilon_logits = getattr(self, "clip_epsilon_logits", 2)
 
@@ -454,15 +551,20 @@ class FTPOTrainer(DPOTrainer):
         ch_ids = inputs["chosen_ids"].to(device)
         ch_mask = inputs["chosen_mask"].to(device)
         rejected = inputs["rejected_token_id"].to(device)
-        logp_bad = logp_all.gather(-1, rejected.unsqueeze(-1)).squeeze(-1)
-
-        batch_rows = torch.arange(B, device=logp_all.device).unsqueeze(1)
-        delta_tok = logits_last[batch_rows, ch_ids] - logits_last.gather(
+        logp_bad = logp_all.gather(
             -1, rejected.unsqueeze(-1)
-        )
+        ).squeeze(-1)
+
+        batch_rows = torch.arange(
+            B, device=logp_all.device
+        ).unsqueeze(1)
+        delta_tok = logits_last[
+            batch_rows, ch_ids
+        ] - logits_last.gather(-1, rejected.unsqueeze(-1))
         weights = (
             torch.clamp(
-                (clip_epsilon_logits - delta_tok) / clip_epsilon_logits,
+                (clip_epsilon_logits - delta_tok)
+                / clip_epsilon_logits,
                 0.0,
                 1.0,
             )
@@ -474,10 +576,13 @@ class FTPOTrainer(DPOTrainer):
         per_tok_loss = F.softplus(gap / tau)
 
         chosen_counts = ch_mask.sum(dim=-1).clamp(min=1)
-        pref_loss = ((per_tok_loss * weights).sum(dim=-1) / chosen_counts).mean()
+        pref_loss = (
+            (per_tok_loss * weights).sum(dim=-1) / chosen_counts
+        ).mean()
 
-        # MSE stability penalty: keeps non-target logits close to the reference model.
-        # Reference logits come from the same model with LoRA disabled.
+        # MSE stability penalty: keeps non-target logits close to
+        # the reference model. Reference logits come from the same
+        # model with LoRA disabled.
 
         extra_metrics = {}
 
@@ -492,47 +597,68 @@ class FTPOTrainer(DPOTrainer):
                 ).logits[:, -1, :]
 
         tether_mask = torch.ones_like(logits_last, dtype=torch.bool)
-        rows = torch.arange(B, device=ch_ids.device).unsqueeze(1).expand_as(ch_ids)
+        rows = (
+            torch.arange(B, device=ch_ids.device)
+            .unsqueeze(1)
+            .expand_as(ch_ids)
+        )
         tether_mask[rows[ch_mask], ch_ids[ch_mask]] = False
         tether_mask.scatter_(1, rejected.unsqueeze(-1), False)
 
         diff = logits_last - ref_logits_last
-        mse_elem_raw = (tether_mask * diff.pow(2)).sum() / tether_mask.sum()
+        mse_elem_raw = (
+            tether_mask * diff.pow(2)
+        ).sum() / tether_mask.sum()
 
         tgt_mask = torch.zeros_like(logits_last, dtype=torch.bool)
-        rows = torch.arange(B, device=ch_ids.device).unsqueeze(1).expand_as(ch_ids)
+        rows = (
+            torch.arange(B, device=ch_ids.device)
+            .unsqueeze(1)
+            .expand_as(ch_ids)
+        )
         tgt_mask[rows[ch_mask], ch_ids[ch_mask]] = True
         tgt_mask.scatter_(1, rejected.unsqueeze(-1), True)
 
         if lambda_mse_target:
             diff_tok = logits_last - ref_logits_last
             diff_tok = diff_tok * tgt_mask
-            excess_tok = torch.clamp(diff_tok.abs() - tau_mse_target, min=0.0)
-            mse_target_raw = (excess_tok.pow(2)).sum() / tgt_mask.sum()
+            excess_tok = torch.clamp(
+                diff_tok.abs() - tau_mse_target, min=0.0
+            )
+            mse_target_raw = (
+                excess_tok.pow(2)
+            ).sum() / tgt_mask.sum()
         else:
             mse_target_raw = logits_last.new_tensor(0.0)
 
-        mse_loss = lambda_mse * mse_elem_raw + lambda_mse_target * mse_target_raw
+        mse_loss = (
+            lambda_mse * mse_elem_raw
+            + lambda_mse_target * mse_target_raw
+        )
         loss = pref_loss + mse_loss
 
         extra_metrics.update(
-          {
-              "mse_elem": mse_elem_raw.detach(),
-              "mse_tgt_tokenwise": mse_target_raw.detach(),
-          }
+            {
+                "mse_elem": mse_elem_raw.detach(),
+                "mse_tgt_tokenwise": mse_target_raw.detach(),
+            }
         )
 
         lp_chosen = logp_all.gather(-1, ch_ids)
         lp_bad = logp_bad.unsqueeze(-1)
 
         wins_tok = (lp_chosen > lp_bad) & ch_mask
-        frac_win = wins_tok.float().sum(-1) / ch_mask.sum(-1).clamp(min=1e-8)
+        frac_win = wins_tok.float().sum(-1) / ch_mask.sum(-1).clamp(
+            min=1e-8
+        )
         chosen_win = frac_win.mean().detach()
 
         active_delta = delta_tok[ch_mask]
         active_weights = weights[ch_mask]
         margin_win = (
-            ((delta_tok >= clip_epsilon_logits) & ch_mask).float().sum()
+            ((delta_tok >= clip_epsilon_logits) & ch_mask)
+            .float()
+            .sum()
             / ch_mask.float().sum().clamp(min=1e-8)
         ).detach()
         mean_delta = active_delta.mean().detach()
@@ -575,7 +701,9 @@ from peft import LoraConfig, get_peft_model, TaskType
 
 GLU_MODULES = ["w1", "w2", "w3"]
 MHA_MODULES = ["q_proj", "k_proj", "v_proj", "out_proj"]
-CONV_MODULES = ["in_proj"]  # the convolution output projection is also named out_proj, already in MHA_MODULES
+# The convolution output projection is also named out_proj,
+# so MHA_MODULES already covers it.
+CONV_MODULES = ["in_proj"]
 LM_HEAD = ["lm_head"]
 
 lora_config = LoraConfig(
@@ -590,12 +718,9 @@ lora_config = LoraConfig(
 
 lora_model = get_peft_model(model, lora_config)
 lora_model.print_trainable_parameters()
-
-print("LoRA configuration applied!")
-print(f"LoRA rank: {lora_config.r}")
-print(f"LoRA alpha: {lora_config.lora_alpha}")
-print(f"Target modules: {lora_config.target_modules}")
 ```
+
+To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning).
 
 Then launch the FTPO run. Because each example trains only a single token position, the gradients are less noisy, so FTPO uses a larger effective batch (4 × 4 gradient accumulation) and larger steps. These values also come from the [Antidoom default config](https://github.com/Liquid4All/antidoom/blob/main/configs/default.yaml). Change `DPOConfig` to try other configurations.
 
@@ -603,7 +728,7 @@ Then launch the FTPO run. Because each example trains only a single token positi
 from trl import DPOConfig
 
 ftpo_config = DPOConfig(
-    output_dir="./lfm2-antidoom",
+    output_dir="./antidoom-model",
     num_train_epochs=1,
     per_device_train_batch_size=4,
     gradient_accumulation_steps=4,
@@ -620,7 +745,6 @@ ftpo_config = DPOConfig(
     remove_unused_columns=False,
 )
 
-print("Creating FTPO trainer...")
 ftpo_trainer = FTPOTrainer(
     model=lora_model,
     args=ftpo_config,
@@ -630,11 +754,7 @@ ftpo_trainer = FTPOTrainer(
     ftpo_max_length=max_seq_length,
 )
 
-print("\nStarting FTPO training...")
 ftpo_trainer.train()
-
-print("FTPO training complete!")
-
 ftpo_trainer.save_model()
 print(f"FTPO adapter saved to: {ftpo_config.output_dir}")
 ```
@@ -655,9 +775,21 @@ eval_loss = [e["eval_loss"] for e in log if "eval_loss" in e]
 
 fig, ax = plt.subplots(figsize=(6, 4))
 
-ax.plot(train_steps, train_loss, label="Train loss", marker="o", markersize=3)
+ax.plot(
+    train_steps,
+    train_loss,
+    label="Train loss",
+    marker="o",
+    markersize=3,
+)
 if eval_loss:
-    ax.plot(eval_steps, eval_loss, label="Eval loss", marker="s", markersize=3)
+    ax.plot(
+        eval_steps,
+        eval_loss,
+        label="Eval loss",
+        marker="s",
+        markersize=3,
+    )
 ax.set_xlabel("Step")
 ax.set_ylabel("Loss")
 ax.set_title("FTPO Loss")
@@ -680,31 +812,56 @@ from IPython.display import Markdown, display
 
 # Before/after comparison
 NUM_EVAL = 3
-eval_prompts = [row["full_prompt"] for row in eval_dataset_ftpo.select(range(NUM_EVAL))]
+eval_prompts = [
+    row["full_prompt"]
+    for row in eval_dataset_ftpo.select(range(NUM_EVAL))
+]
 
 # Pass 1: Base model (disable LoRA adapter)
-print("Generating with base model (LoRA disabled)...")
 before_results = []
 lora_model.disable_adapter_layers()
 for prompt in tqdm(eval_prompts, desc="Base model"):
-    input_ids = tokenizer(prompt, return_tensors="pt").input_ids.to(lora_model.device)
+    inputs = tokenizer(prompt, return_tensors="pt")
+    input_ids = inputs.input_ids.to(lora_model.device)
     with torch.no_grad():
-        output = lora_model.generate(input_ids, max_new_tokens=4000, do_sample=False)
-    text = tokenizer.decode(output[0][input_ids.shape[1]:], skip_special_tokens=True)
+        output = lora_model.generate(
+            input_ids, max_new_tokens=4000, do_sample=False
+        )
+    prompt_length = input_ids.shape[1]
+    text = tokenizer.decode(
+        output[0][prompt_length:], skip_special_tokens=True
+    )
     found, hit = find_inner_repetition(text)
-    before_results.append({"text": text, "doom": found, "snippet": hit.snippet if found else None})
+    before_results.append(
+        {
+            "text": text,
+            "doom": found,
+            "snippet": hit.snippet if found else None,
+        }
+    )
 lora_model.enable_adapter_layers()
 
 # Pass 2: FTPO-trained model (LoRA enabled)
-print("Generating with FTPO-trained model...")
 after_results = []
 for prompt in tqdm(eval_prompts, desc="FTPO model"):
-    input_ids = tokenizer(prompt, return_tensors="pt").input_ids.to(lora_model.device)
+    inputs = tokenizer(prompt, return_tensors="pt")
+    input_ids = inputs.input_ids.to(lora_model.device)
     with torch.no_grad():
-        output = lora_model.generate(input_ids, max_new_tokens=4000, do_sample=False)
-    text = tokenizer.decode(output[0][input_ids.shape[1]:], skip_special_tokens=True)
+        output = lora_model.generate(
+            input_ids, max_new_tokens=4000, do_sample=False
+        )
+    prompt_length = input_ids.shape[1]
+    text = tokenizer.decode(
+        output[0][prompt_length:], skip_special_tokens=True
+    )
     found, hit = find_inner_repetition(text)
-    after_results.append({"text": text, "doom": found, "snippet": hit.snippet if found else None})
+    after_results.append(
+        {
+            "text": text,
+            "doom": found,
+            "snippet": hit.snippet if found else None,
+        }
+    )
 
 # Summary table
 before_doom = sum(r["doom"] for r in before_results)
@@ -712,15 +869,20 @@ after_doom = sum(r["doom"] for r in after_results)
 
 rows = []
 for i in range(NUM_EVAL):
-    prompt_preview = eval_prompts[i][:80].replace("\n", " ").strip() + "..."
+    prompt_preview = (
+        eval_prompts[i][:80].replace("\n", " ").strip() + "..."
+    )
     b = "doom loop" if before_results[i]["doom"] else "clean"
     a = "doom loop" if after_results[i]["doom"] else "clean"
-    rows.append(f"| {i+1} | {prompt_preview} | {b} | {a} |")
+    rows.append(f"| {i + 1} | {prompt_preview} | {b} | {a} |")
 
-table = "\n".join([
-    f"| # | Prompt | Before (base) | After (FTPO) |",
-    "|---|--------|---------------|--------------|",
-] + rows)
+table = "\n".join(
+    [
+        f"| # | Prompt | Before (base) | After (FTPO) |",
+        "|---|--------|---------------|--------------|",
+    ]
+    + rows
+)
 
 display(Markdown(table))
 ```
@@ -732,16 +894,18 @@ The training cell already saved the LoRA adapter to `output_dir`. Merge it into 
 You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. GGUF, MLX, and ONNX expect a single set of weights, so merge for those. See [Keep the adapter or merge it](/lfm/fine-tuning/after-training/export-and-deploy#keep-the-adapter-or-merge-it).
 
 ```python
-print("\nMerging LoRA weights...")
+output_dir = "./antidoom-model-merged"
 merged_model = lora_model.merge_and_unload()
-merged_model.save_pretrained("./lfm2-antidoom-merged")
-tokenizer.save_pretrained("./lfm2-antidoom-merged")
-print("Merged model saved to: ./lfm2-antidoom-merged")
+merged_model.save_pretrained(output_dir)
+tokenizer.save_pretrained(output_dir)
+print(f"Merged model saved to: {output_dir}")
 
 # To push the merged model to the Hugging Face Hub, uncomment:
-# merged_model.push_to_hub("your-model-path")
-# tokenizer.push_to_hub("your-model-path")
+# merged_model.push_to_hub("your-username/antidoom-model")
+# tokenizer.push_to_hub("your-username/antidoom-model")
 ```
+
+To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [export and deploy it](/lfm/fine-tuning/after-training/export-and-deploy) with llama.cpp, MLX, or vLLM.
 
 ## References
 
