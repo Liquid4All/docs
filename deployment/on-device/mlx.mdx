@@ -113,3 +113,15 @@ python -m mlx_vlm.generate \
 ```
 
 DSpark in MLX-VLM currently supports greedy sampling only, so keep `--temperature 0`. See [Speculative Decoding](/lfm/key-concepts/speculative-decoding) for which models have drafters.
+
+## Convert a fine-tuned model
+
+Start from a merged 16-bit Hugging Face checkpoint (not a quantized variant). LFM3 and decision models convert with `mlx_vlm.convert`; LFM2 and LFM2.5 text models convert with `mlx_lm.convert`:
+
+```bash
+# LFM3 and decision models
+python -m mlx_vlm.convert --hf-path ./sft-model-merged --mlx-path ./sft-model-mlx -q
+
+# LFM2 and LFM2.5 text models
+mlx_lm.convert --hf-path ./lfm25-sft-merged --mlx-path ./lfm25-sft-mlx -q
+```
