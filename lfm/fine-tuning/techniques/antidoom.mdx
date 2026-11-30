@@ -17,42 +17,40 @@ Small reasoning models can get stuck in **doom loops**: the model repeats the sa
 
 ## How Antidoom works
 
-A doom loop is a block of text that the model repeats exactly, four times or more, until it consumes the whole token budget. For example, a model solving a math problem might start repeating:
+Antidoom is a training pipeline that removes **doom loops**: a block of text that the model repeats exactly, four times or more, until it consumes the whole token budget. For example, a model solving a math problem might start repeating:
 
 ```
 ...Let me reconsider. Wait, actually...Let me reconsider. Wait, actually...
 ```
 
-Doom loops are most common in small models that generate long chains of thought, especially on long traces and hard problems. Small models without reasoning don't produce the long outputs where loops occur, and larger reasoning models tend not to get stuck. Low-temperature and greedy sampling make loops worse, because the model has no random exit once a loop starts.
+Antidoom learns from the model's own generations: at the token where each loop starts, it takes the looping token as rejected and the model's plausible alternatives as chosen. Training moves probability from the looping token to the alternatives and leaves the rest of the model's predictions close to the original, so its reasoning ability stays intact.
 
-A `repetition_penalty` at inference time is only a band-aid: it can lower the model's quality, and it doesn't remove the cause. Reinforcement learning can fix loops too, but it needs calibrated rewards and costly online rollouts. Antidoom instead trains on the exact token where each loop starts:
+In the [fine-tuning pipeline](/lfm/fine-tuning/overview), Antidoom sits next to supervised fine-tuning, but it doesn't teach a task: it only removes one failure mode, from a model that already reasons.
+
+### When to use Antidoom
+
+Use Antidoom when a reasoning model gets stuck in doom loops. They are most common in small models that generate long chains of thought, especially on long traces and hard problems. Small models without reasoning don't produce the long outputs where loops occur, and larger reasoning models tend not to get stuck. Low-temperature and greedy sampling make loops worse, because the model has no random exit once a loop starts.
+
+A `repetition_penalty` at inference time is only a band-aid: it can lower the model's quality, and it doesn't remove the cause. Reinforcement learning can fix loops too, but it needs calibrated rewards and costly online rollouts. Antidoom is cheaper: it trains offline, on single tokens. On Liquid AI's internal evaluation suite, it reduced doom loops from 12.19% to 0.97% for LFM2.5-1.2B-Base, training on 5,000 samples. The [Antidoom blog post](https://www.liquid.ai/blog/antidoom) reports a drop from 10.2% to 1.4% on hard math and coding prompts for an early LFM2.5-2.6B checkpoint, and from 22.9% to 1% under greedy sampling for Qwen3.5-4B.
+
+Don't use Antidoom on a model that doesn't loop. Some LFM models already went through Antidoom training, including LFM2.5-1.2B-Instruct, LFM2.5-1.2B-Thinking, LFM2.5-2.6B, and newer models. This guide uses LFM2.5-1.2B-Base, which hasn't.
+
+### The Antidoom pipeline
+
+Antidoom trains on the exact token where each loop starts, in three steps:
 
 1. **Detect** doom loops in the model's own generations. A loop is a section that repeats at least four times over at least 60 characters.
 2. **Extract** the rejected token, the first token of the first repeat, and up to 20 plausible alternatives from the model's top-k predictions at that position as chosen tokens.
-3. **Train** with FTPO, which pushes probability from the looping token to the alternatives while keeping all other token probabilities close to the original model.
+3. **Train** with Final Token Preference Optimization (FTPO), which pushes probability from the looping token to the alternatives while keeping all other token probabilities close to the original model.
 
-FTPO is similar to [DPO](/lfm/fine-tuning/techniques/dpo), with four differences:
+### FTPO compared with DPO
+
+FTPO is a preference method like [DPO](/lfm/fine-tuning/techniques/dpo): it learns from chosen and rejected outputs, measured against a frozen reference model. It differs in four ways:
 
 - **Single-token loss**: instead of comparing full sequences, FTPO trains only the one position where the loop starts.
 - **Multiple chosen tokens**: each example has up to 20 alternatives, and the model learns to prefer any of them over the looping token. Once an alternative wins by a comfortable margin, a soft margin clip turns its gradient off.
 - **Logit-space penalty**: FTPO measures drift from the reference model on the raw logits, without a softmax.
 - **Two-part regularization**: the chosen and rejected logits can move more freely, while the rest of the vocabulary is held closer to the reference model.
-
-Only use Antidoom on a model that actually loops. Some LFM models already went through Antidoom training, including LFM2.5-1.2B-Instruct, LFM2.5-1.2B-Thinking, LFM2.5-2.6B, and newer models. This guide uses LFM2.5-1.2B-Base, which hasn't.
-
-## Recommended settings
-
-The [Antidoom blog post](https://www.liquid.ai/blog/antidoom) and the [Antidoom repository](https://github.com/Liquid4All/antidoom) recommend these settings:
-
-- **One epoch with LoRA**, at a high rank of 128 to 256.
-- **Target modules**: all attention and MLP projections, plus `lm_head`.
-- **Learning rate** between about 4e-6 and 2e-5.
-- **Early stopping on `chosen_win`** at around 0.35. Training longer tends to degrade the model.
-- **Several rounds**: a first round can expose new loop points, so generating new pairs from the trained model and training again can help.
-
-This guide follows most of these settings: one epoch, `r=256`, a learning rate of 1.5e-5, and LoRA on the attention, MLP, and short-convolution projections plus `lm_head`. It runs one round and trains for the full epoch, without early stopping.
-
-With these settings, Antidoom reduced doom loops on Liquid AI's internal evaluation suite from 12.19% to 0.97% for LFM2.5-1.2B-Base, training on 5,000 samples. The blog post reports a drop from 10.2% to 1.4% on hard math and coding prompts for an early LFM2.5-2.6B checkpoint, and from 22.9% to 1% under greedy sampling for Qwen3.5-4B.
 
 ## How to fine-tune with Antidoom
 
@@ -326,7 +324,7 @@ print(f"   Rejected Token ID: {sample['rejected_token_id']}")
 
 ### Step 4: Train the model
 
-FTPO is implemented as a [`DPOTrainer` subclass](https://huggingface.co/docs/trl/main/en/customization#change-the-training-objective) with a custom `compute_loss`, adapted from [`reference_ftpo_trainer.py`](https://github.com/Liquid4All/antidoom/blob/main/src/antidoom/reference_ftpo_trainer.py) in the Antidoom repository. The loss combines the single-token preference loss with the stability penalty described in [How Antidoom works](#how-antidoom-works).
+FTPO is implemented as a [`DPOTrainer` subclass](https://huggingface.co/docs/trl/main/en/customization#change-the-training-objective) with a custom `compute_loss`, adapted from [`reference_ftpo_trainer.py`](https://github.com/Liquid4All/antidoom/blob/main/src/antidoom/reference_ftpo_trainer.py) in the Antidoom repository. The loss combines the single-token preference loss with the stability penalty described in [FTPO compared with DPO](#ftpo-compared-with-dpo).
 
 ```python
 # Adapted from https://github.com/Liquid4All/antidoom/blob/main/src/antidoom/reference_ftpo_trainer.py
@@ -559,6 +557,16 @@ class FTPOTrainer(DPOTrainer):
     def _prepare_dataset(self, dataset, *args, **_):
         return dataset
 ```
+
+The [Antidoom blog post](https://www.liquid.ai/blog/antidoom) and the [Antidoom repository](https://github.com/Liquid4All/antidoom) recommend these settings:
+
+- **One epoch with LoRA**, at a high rank of 128 to 256.
+- **Target modules**: all attention and MLP projections, plus `lm_head`.
+- **Learning rate** between about 4e-6 and 2e-5.
+- **Early stopping on `chosen_win`** at around 0.35. Training longer tends to degrade the model.
+- **Several rounds**: a first round can expose new loop points, so generating new pairs from the trained model and training again can help.
+
+This guide follows most of these settings: one epoch, `r=256`, a learning rate of 1.5e-5, and LoRA on the attention, MLP, and short-convolution projections plus `lm_head`. It runs one round and trains for the full epoch, without early stopping.
 
 Next, configure the LoRA adapter. The rest of the model's weights stay frozen. FTPO uses a high rank (`r=256`) because it needs enough capacity to redistribute probability mass at the target position. These values match the [Antidoom default config](https://github.com/Liquid4All/antidoom/blob/main/configs/default.yaml).
 

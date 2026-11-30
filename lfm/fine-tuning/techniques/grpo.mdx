@@ -18,22 +18,30 @@ This guide trains it with reinforcement learning, using Group Relative Policy Op
 
 ## How reinforcement learning from verifiable rewards works
 
-In reinforcement learning from verifiable rewards (RLVR), the model learns from its own answers instead of from written examples. For each prompt, it generates a group of answers, and a reward function scores each one in code: does the answer parse, does it match the known result? GRPO then compares each answer with the rest of its group. Answers that score above the group's average become more likely, and answers below it become less likely. Because the baseline is the group itself, GRPO needs no separate value model.
+In reinforcement learning (RL), the model learns from its own answers instead of from written examples: it generates answers, a reward scores them, and training makes the high-scoring answers more likely. Reinforcement learning from human feedback (RLHF) gets the reward from a model trained on human preferences. Reinforcement learning from verifiable rewards (RLVR) gets it from a check in code: does the answer parse, does it match the known result, do the tests pass?
+
+Group Relative Policy Optimization (GRPO) is the most common RLVR algorithm. For each prompt, the model generates a group of answers, and the reward function scores each one. GRPO then compares each answer with the rest of its group: it subtracts the group's average reward and divides by the spread, so answers that score above the average become more likely, and answers below it become less likely. Because the baseline is the group itself, GRPO needs no separate value model, which older methods like PPO train alongside the model at roughly twice the memory. A small penalty keeps the trained model close to the original one.
+
+In the [fine-tuning pipeline](/lfm/fine-tuning/overview), RLVR refines a model that can already roughly do the task. You might need to run [supervised fine-tuning](/lfm/fine-tuning/techniques/sft) first.
+
+### When to use RLVR
 
 Use RLVR when you can check an answer automatically but writing out good answers is hard or expensive: tool calls compared with gold calls, math with a known result, code that must pass tests, or output that must follow a format. The dataset only needs prompts and whatever the reward function needs to check the answer, not full demonstrations.
 
-RL only reinforces what the model already does some of the time: if no answer in a group earns a reward, there is nothing to learn from. It works best after [supervised fine-tuning](/lfm/fine-tuning/techniques/sft), or on a model that already roughly does the task, as LFM3-1.7B does here. For LoRA and its settings, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/techniques/sft#lora-qlora-or-full-fine-tuning).
+RL only reinforces what the model already does some of the time: if no answer in a group earns a reward, there is nothing to learn from. Run SFT first when the model almost never gets the task right. This guide skips that step, because LFM3-1.7B already roughly does the task.
 
-## Design the reward
+RL also costs more per prompt than SFT: every training step generates a full group of answers for each prompt, and generation takes most of the time. The reward can stay flat for a while before it starts to rise.
 
-The reward is the only signal the model learns from, so it decides what the model gets better at. This guide's reward is:
+### Design the reward
+
+The reward is the only signal the model learns from, so it decides what the model gets better at. Prefer deterministic checks, such as parsing, comparing with a known result, or running tests, over a learned reward model: they are cheap, and they can't be talked into a high score. This guide's reward is:
 
 - **1.0** when the calls exactly match the gold calls (for requests where the right answer is to make no call, when the model makes no call)
 - **0.2 × F1** of the tool names otherwise, a small partial credit for picking the right tools with wrong arguments, which helps early in training
 
-A strict all-or-nothing reward gives no signal while the model rarely gets a request fully right. The partial credit gives the group something to compare, and keeping it small makes sure an exact match is always worth more.
+A strict all-or-nothing reward gives no signal while the model rarely gets a request fully right. The partial credit gives the group something to compare, and keeping it small makes sure an exact match is always worth more. The same idea applies to other tasks: combine a few small rewards, for example for the format and for output that parses, with a larger one for the correct result.
 
-The reward also shapes behavior you might not expect. Most rewards come from making the right calls, so RL alone teaches the model to always call a tool, even when it should ask for a missing detail. Step 4 counters this by balancing the training requests.
+The model optimizes the reward, not your intent, and finds any shortcut the reward allows, such as a format that passes the check without solving the task. Read some answers during training, not only the reward curve. The reward also shapes behavior you might not expect. Most rewards come from making the right calls, so RL alone teaches the model to always call a tool, even when it should ask for a missing detail. Step 4 counters this by balancing the training requests.
 
 ## How to fine-tune with RLVR
 

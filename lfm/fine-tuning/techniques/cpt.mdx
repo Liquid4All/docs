@@ -17,21 +17,21 @@ The domain is **Turkish**: LFM3-1.7B officially supports 16 languages, and Turki
 
 ## How continued pre-training works
 
-Continued pre-training (CPT) teaches a model the vocabulary, style, and knowledge of a domain from unlabeled text, with the same next-token prediction objective as pre-training. The training data is raw text, not conversations: each document is one row in a `text` column, ending with the end-of-sequence token so that the model learns where documents end. Raw text doesn't use the chat template, and the loss covers every token.
+A model gets most of its knowledge in pre-training, from trillions of tokens of raw text. Continued pre-training (CPT) extends pre-training on your own unlabeled text, to teach the model the vocabulary, style, and knowledge of a domain. It uses the same next-token prediction objective as pre-training: the training data is raw text, not conversations, it doesn't use the chat template, and the loss covers every token.
 
-Use CPT when the model lacks the language or domain of your task, such as a new language, or the vocabulary of a specialized field. It is the first stage in the [fine-tuning pipeline](/lfm/fine-tuning/overview), before [supervised fine-tuning](/lfm/fine-tuning/techniques/sft).
+In the [fine-tuning pipeline](/lfm/fine-tuning/overview), CPT is the first stage. It teaches knowledge but not how to answer, so you usually run [supervised fine-tuning](/lfm/fine-tuning/techniques/sft) after it.
 
-CPT shifts the model toward your corpus and can weaken skills the corpus doesn't cover. Mix in some general text if you need to keep them, and run SFT afterwards to restore instruction following in the chat format. See [Continued pre-training datasets](/lfm/fine-tuning/datasets#continued-pre-training-datasets-cpt) for the data format.
+### When to use CPT
+
+Use CPT when the model lacks the language or domain of your task, such as a new language, or the vocabulary of a specialized field like law or medicine. Supervised fine-tuning can't fill that gap: it shapes how the model uses its knowledge, but adds little of it.
+
+How much text you need depends on how much the model already knows. Adapting to the vocabulary of a field takes far less text than teaching a language the model has barely seen, which can take billions of tokens. Measure the gap first: perplexity on held-out text from your domain shows how well the model already predicts it. Don't use CPT when the model already knows the domain and only needs to learn a task or format: SFT is enough.
+
+### Keep the model's other skills
+
+CPT shifts the model toward your corpus and can weaken skills the corpus doesn't cover, such as instruction following or other languages. Mix in some general text if you need to keep them, and run SFT afterwards to restore instruction following in the chat format. Another option is to merge the CPT model with the original post-trained model, which can bring back general skills while keeping most of the new ones.
 
 This guide continues training the post-trained LFM3-1.7B, which keeps its chat abilities for the instruction tuning that usually follows CPT. For large CPT runs, consider starting from the base checkpoint instead.
-
-## Settings that differ from SFT
-
-CPT uses the same LoRA setup as [supervised fine-tuning](/lfm/fine-tuning/techniques/sft#lora-qlora-or-full-fine-tuning), with a few changes:
-
-- **Higher LoRA rank**: this guide uses `r=64` instead of `r=16`, because the model has more to learn.
-- **Loss on every token**: the dataset has a `text` column instead of prompts and completions, so `SFTTrainer` trains on every token, as in pre-training.
-- **Packing**: as in pre-training, the trainer concatenates the documents and cuts them into rows of a fixed length. No compute is wasted on padding, and long documents are split across rows instead of truncated.
 
 ## How to fine-tune with continued pre-training
 
@@ -169,7 +169,7 @@ print(f"TurBLiMP accuracy before training: {sum(original_passed) / len(pairs):.1
 
 Configure the LoRA adapter, create the trainer, measure the perplexity baseline, then train.
 
-Adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`), with a higher rank than for SFT. LFM3's attention layers also have a per-head output gate, `gate_proj`; adding it to the targets is a reasonable choice.
+Adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`), with a higher rank than for SFT (`r=64` instead of `r=16`), because the model has more to learn than a task format. LFM3's attention layers also have a per-head output gate, `gate_proj`; adding it to the targets is a reasonable choice.
 
 ```python
 from peft import LoraConfig
@@ -186,7 +186,7 @@ peft_config = LoraConfig(
 )
 ```
 
-The dataset has a `text` column, so `SFTTrainer` trains on every token, like pre-training. `packing_strategy="wrapped"` concatenates all the articles, separated by the end-of-sequence token, and cuts the stream into rows of exactly 2,048 tokens.
+The dataset has a `text` column, so `SFTTrainer` trains on every token, like pre-training. `packing_strategy="wrapped"` concatenates all the articles, separated by the end-of-sequence token, and cuts the stream into rows of exactly 2,048 tokens. No compute is wasted on padding, and long articles are split across rows instead of truncated.
 
 ```python
 from trl import SFTConfig, SFTTrainer
@@ -306,7 +306,7 @@ print(f"Merged model saved to: {output_dir}")
 
 - **Use more data**: CPT benefits from far more text than this example. Increase the number of articles, or stream your own corpus with `load_dataset("json", data_files=..., streaming=True)`.
 - **Teach the model to follow instructions in the new domain**: after CPT, run a short [supervised fine-tuning](/lfm/fine-tuning/techniques/sft) on conversations from that domain, starting from the merged checkpoint.
-- **Train the embeddings too**: for a new language with many unseen words, also training the input embeddings helps.
+- **Train the embeddings too**: for a new language with many unseen words, also training the input embeddings and the output layer (`lm_head`) helps. Give them a learning rate two to ten times lower than the rest of the model.
 
 <CardGroup cols={2}>
 

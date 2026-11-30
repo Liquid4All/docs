@@ -17,15 +17,23 @@ It measures accuracy on answerable and unanswerable questions before and after t
 
 ## How preference optimization works
 
-Preference optimization learns from pairs of answers to the same prompt: a **chosen** answer and a **rejected** one. Where [supervised fine-tuning](/lfm/fine-tuning/techniques/sft) only shows the model good answers, preference optimization also shows it what to avoid.
+Preference optimization trains a model on pairs of answers to the same prompt: a **chosen** answer and a **rejected** one. Training makes the chosen answer more likely and the rejected one less likely. Where [supervised fine-tuning](/lfm/fine-tuning/techniques/sft) only shows the model good answers, preference optimization also shows it what to avoid.
 
-DPO raises the likelihood of the chosen answer relative to the rejected one, measured against a frozen reference model, usually the model you start from. The `beta` parameter controls how far the trained model can move away from the reference: lower values allow larger changes. With LoRA, the reference is the base model with the adapter disabled, so only one copy of the weights is in memory. See [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/techniques/sft#lora-qlora-or-full-fine-tuning) for the LoRA basics.
+In the [fine-tuning pipeline](/lfm/fine-tuning/overview), it is usually the last stage. It refines a model that can already do the task, so you might need to run SFT first.
 
-The best rejected answers are the model's own mistakes. In this guide, the rejected answers are sampled from LFM3-1.7B itself: hallucinated answers to questions the documents can't answer, wrong answers, and unnecessary refusals. The chosen answers are verified answers, or the exact fallback sentence. Training on the model's own mistakes targets exactly the behavior you want to change.
+### When to use preference optimization
 
-Run SFT first when the model can't do the task at all: preference optimization refines answers the model can already produce. This guide starts from the post-trained LFM3-1.7B, which already follows instructions.
+Use preference optimization for behavior that is easier to judge than to write down: tone, length, safety, or answering only from the given documents. It also targets a specific mistake: when the model keeps making it, train on pairs where that mistake is the rejected answer.
 
-## DPO, ORPO, or KTO
+Don't use it to teach a task the model can't do at all: run SFT first. Preference optimization refines answers the model can already produce. This guide starts from the post-trained LFM3-1.7B, which already follows instructions. If you start from your own SFT LoRA adapter, merge it into the model first and train a new adapter with DPO, so that the reference model includes the SFT step.
+
+### From RLHF to DPO
+
+The original method, reinforcement learning from human feedback (RLHF), takes two steps. First, it trains a reward model on human preference pairs. Then it trains the model with Proximal Policy Optimization (PPO) to write answers that the reward model scores highly, with a penalty for drifting from the original model. This keeps several models in memory at once and is hard to tune.
+
+Direct Preference Optimization (DPO) skips the reward model and the online sampling, and trains on the pairs directly. It raises the likelihood of the chosen answer relative to the rejected one, measured against a frozen reference model, usually the model you start from. How much more likely the trained model makes an answer than the reference does acts as an implicit reward, which the trainer logs during training.
+
+### DPO, ORPO, or KTO
 
 TRL has trainers for several preference methods. They differ in the data they need:
 
@@ -102,6 +110,8 @@ Each example has a few short documents about fictional companies, products, plac
 - `test`: questions with their gold answers, for evaluation
 - `test_unseen`: questions about domains that never appear in training
 - `showcase`: a few hand-checked examples from those unseen domains
+
+The rejected answers are sampled from LFM3-1.7B itself: hallucinated answers to questions the documents can't answer, wrong answers, and unnecessary refusals. The chosen answers are verified answers, or the exact fallback sentence. Training on the model's own mistakes targets exactly the behavior you want to change. For other ways to build pairs, see [Preference datasets (DPO)](/lfm/fine-tuning/datasets#preference-datasets-dpo).
 
 ```python
 from datasets import load_dataset
@@ -212,6 +222,11 @@ peft_config = LoraConfig(
 ```
 
 The training combines the DPO loss with an SFT loss on the chosen answers (`loss_type=["sigmoid", "sft"]`). DPO alone only learns which answer is *better*: here it quickly stops the model from prefixing its answers with the fallback sentence, but it also pushes the model away from the fallback when it should use it. The SFT term teaches the model to actually write the chosen answers, including the exact fallback sentence. In the runs for this guide, it took the share of declined unanswerable questions from about 20% to about 90%.
+
+The other DPO settings that matter most:
+
+- `beta=0.1`: how far the trained model can move away from the reference model. Lower values allow larger changes, and `0.1` is a common starting point. With LoRA, the reference is the model with the adapter disabled, so only one copy of the weights is in memory.
+- `num_train_epochs=1` and `learning_rate=2e-5`: preference optimization makes small changes. More epochs tend to overfit the pairs, which shows as falling reward accuracy on held-out pairs.
 
 ```python
 from trl import DPOConfig, DPOTrainer

@@ -17,28 +17,25 @@ Extraction is a typical on-device task: the documents stay on the device, and a 
 
 ## How supervised fine-tuning works
 
-SFT trains the model on examples of the inputs it will get and the outputs you want. For each example, the model predicts the output one token at a time, and training lowers the loss on the tokens it got wrong. After enough examples, the model produces your output format and follows your task's rules without long instructions in the prompt.
+Supervised fine-tuning (SFT) trains a model on examples of the inputs it will get and the outputs you want. For each example, the model predicts the output one token at a time, and training lowers the loss on the tokens it got wrong. This is the same next-token objective as pre-training, but on conversations formatted with the chat template, so the model also learns the conversation structure and where its turn ends. After enough examples, the model produces your output format and follows your task's rules without long instructions in the prompt.
 
-Use SFT to teach a task, an output format, or a task boundary, such as returning `null` instead of guessing. It is the stage most fine-tuning runs need, and often the only one. Run [continued pre-training](/lfm/fine-tuning/techniques/cpt) before it when the model lacks the domain or language, and [preference optimization](/lfm/fine-tuning/techniques/dpo) or [reinforcement learning](/lfm/fine-tuning/techniques/grpo) after it to refine the answers.
+Pre-training produces a base model, which continues a prompt instead of answering it. General SFT turns it into an assistant, and post-trained LFMs have already been through that stage. Running SFT again on your data specializes the model on your task. In the [fine-tuning pipeline](/lfm/fine-tuning/overview), SFT comes after [continued pre-training](/lfm/fine-tuning/techniques/cpt), if you need it, and before [preference optimization](/lfm/fine-tuning/techniques/dpo) or [reinforcement learning](/lfm/fine-tuning/techniques/grpo).
 
-SFT only shows the model good answers. To steer it away from a specific bad answer, use preference optimization with chosen and rejected pairs.
+### When to use SFT
+
+Use SFT to teach a task, an output format, a tone, or a task boundary, such as returning `null` instead of guessing. It is also how you distill a larger model into a small one: generate answers with the larger model, check them, and train the small model on them. On a narrow task, a small fine-tuned model can match or beat much larger general models.
+
+SFT is the stage most fine-tuning runs need, and often the only one. Before you train, try prompting and retrieval, and build an evaluation set: it tells you whether the prompt-only baseline is good enough, and it measures the fine-tuned model later.
+
+Don't use SFT alone in these cases:
+
+- **The model lacks the domain or language**: SFT can teach a few facts, such as details about your product, but not a whole domain or language. Run continued pre-training first.
+- **The facts change**: keep retrieval in place. A fine-tuned model works with retrieval, not instead of it.
+- **You need to rule out a specific bad answer**: SFT only shows the model good answers. Run preference optimization after it with chosen and rejected pairs, or reinforcement learning when you can check the answers in code.
+
+### Loss on the answer only
 
 The model doesn't need to learn to write the prompt, only the answer. With a dataset of prompts and completions, the trainer masks the prompt tokens and computes the loss on the completion only, which keeps the training signal on the answer even when the prompt is much longer. If your data is a list of `messages` instead, TRL's `assistant_only_loss` option masks everything except the assistant turns; it needs generation markers in the chat template. See the [TRL SFT Trainer docs](https://huggingface.co/docs/trl/en/sft_trainer) for this and the other trainer options, such as packing.
-
-## LoRA, QLoRA, or full fine-tuning
-
-- **LoRA** freezes the model's weights and trains small adapter matrices next to them. It needs much less memory than full fine-tuning, and the adapter is a small file that you can keep separate or merge into the model later. Every guide in this section uses LoRA.
-- **QLoRA** works like LoRA but loads the frozen model in 4-bit. It cuts memory further at a small cost in quality. Use it when LoRA doesn't fit on your GPU.
-- **Full fine-tuning** updates every weight. It needs the most memory and a lower learning rate. Try it only when LoRA stops improving.
-
-Start with LoRA: a short LoRA run is the cheapest way to find problems in your data and setup.
-
-Two LoRA settings matter most:
-
-- **Rank (`r`)** sets the adapter size. This guide uses `r=16`, enough to learn a task and output format. Raise it when the model must learn more, such as a new domain: the [continued pre-training guide](/lfm/fine-tuning/techniques/cpt) uses `r=64`.
-- **Alpha (`lora_alpha`)** scales the adapter's update. Setting it to twice the rank, as here, is a common starting point.
-
-For LFM3 text models, apply LoRA to the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). Other model families use different module names, so don't copy target lists between them.
 
 ## How to fine-tune with supervised fine-tuning
 
@@ -238,7 +235,7 @@ show(baseline, "Before training")
 
 ### Step 4: Train the model
 
-Training takes two steps: configure the LoRA adapter, then run `SFTTrainer` on the prompt-completion dataset.
+Training takes two steps: configure the LoRA adapter, then run `SFTTrainer` on the prompt-completion dataset. For how LoRA works and how to choose its settings, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#preparation).
 
 Adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). LFM3's attention layers also have a per-head output gate, `gate_proj`; adding it to the targets is a reasonable choice.
 
@@ -258,6 +255,8 @@ peft_config = LoraConfig(
 ```
 
 Because the dataset has `prompt` and `completion` columns, `SFTTrainer` computes the loss on the JSON answer only.
+
+The learning rate has the biggest effect on the result. LoRA needs a learning rate about ten times higher than full fine-tuning, so this guide uses `2e-4`; if the training loss spikes, lower it. One epoch is enough here, and one to three is typical.
 
 ```python
 from trl import SFTConfig, SFTTrainer
