@@ -25,7 +25,7 @@ This guide trains an omni model to map spoken smart-home commands directly to fu
 → HassTurnOn|$area=living room|$domain=fan
 ```
 
-It uses the task and data of the cookbook's [voice assistant example](https://github.com/Liquid4All/cookbook/tree/main/examples/voice-assistant). It trains the language model with the Transformers `Trainer` and [LoRA](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning), with the audio encoder frozen, and measures format compliance, function-name accuracy, and exact match on a held-out set before and after training.
+It uses the task and data of the cookbook's [voice assistant example](https://github.com/Liquid4All/cookbook/tree/main/examples/voice-assistant). It trains the language model with the Transformers `Trainer` and [LoRA](/lfm/fine-tuning/overview#choose-the-technique), with the audio encoder frozen, and measures format compliance, function-name accuracy, and exact match on a held-out set before and after training.
 
 ### Preparation
 
@@ -314,7 +314,7 @@ Without fine-tuning, the model has never seen this function vocabulary or the pi
 
 ### Step 4: Train the omni model with SFT
 
-Training takes two steps: add the LoRA adapter, then run the Transformers `Trainer` with the collate function from Step 2. Unlike `SFTTrainer`, the `Trainer` doesn't apply the chat template or mask the prompt: the collate function does both, and the `Trainer` trains on the loss the model returns. For how to choose the adapter settings, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning).
+Training takes two steps: add the LoRA adapter, then run the Transformers `Trainer` with the collate function from Step 2. Unlike `SFTTrainer`, the `Trainer` doesn't apply the chat template or mask the prompt: the collate function does both, and the `Trainer` trains on the loss the model returns. For how to choose the adapter settings, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
 In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The audio encoder uses some of the same names, so the code selects the language model's layers with a regular expression and leaves the audio encoder frozen.
 

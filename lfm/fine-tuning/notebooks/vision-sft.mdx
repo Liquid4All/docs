@@ -18,7 +18,7 @@ Compared with SFT on a text model, the training examples hold images, a processo
 
 ## Fine-tune a vision LFM with SFT
 
-This guide trains a vision model to read photos of receipts into clean JSON that follows a fixed schema. The model first reads the receipt line by line in its reasoning, then writes the JSON. It trains the language model with [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning) on the reasoning and the answer, with the vision encoder frozen, and measures the valid JSON rate, field accuracy, and exact match on held-out receipts before and after training.
+This guide trains a vision model to read photos of receipts into clean JSON that follows a fixed schema. The model first reads the receipt line by line in its reasoning, then writes the JSON. It trains the language model with [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-the-technique) on the reasoning and the answer, with the vision encoder frozen, and measures the valid JSON rate, field accuracy, and exact match on held-out receipts before and after training.
 
 Extracting structured data from images is a typical on-device task: the photo stays on the phone, and a small model that reliably fills your schema is faster and cheaper than a large general one.
 
@@ -424,7 +424,7 @@ show(baseline, "Before training")
 
 ### Step 4: Train the vision model with SFT
 
-Training takes two steps: configure the LoRA adapter, then run `SFTTrainer` on the conversations. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning).
+Training takes two steps: configure the LoRA adapter, then run `SFTTrainer` on the conversations. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
 In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The vision encoder uses some of the same names, so the code selects the language model's layers with a regular expression and leaves the vision encoder frozen: it already sees receipts well, and the model only has to learn what to write.
 

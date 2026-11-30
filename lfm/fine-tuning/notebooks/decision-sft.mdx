@@ -37,7 +37,7 @@ Compared with SFT on a text model, the answer is a single token: the code of the
 
 ## Fine-tune a decision LFM with SFT
 
-This guide trains a decision model to route customer support messages by intent, on [Banking77](https://huggingface.co/datasets/mteb/banking77): online banking messages, each labeled with one of 77 intents. It trains with [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning), and compares the accuracy of the intent decisions before and after training.
+This guide trains a decision model to route customer support messages by intent, on [Banking77](https://huggingface.co/datasets/mteb/banking77): online banking messages, each labeled with one of 77 intents. It trains with [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-the-technique), and compares the accuracy of the intent decisions before and after training.
 
 ### Preparation
 
@@ -374,7 +374,7 @@ print(f"Baseline accuracy: {baseline_accuracy:.1%}")
 
 ### Step 4: Train the decision model with SFT
 
-Training uses the standard Transformers class for the model's architecture, not the decision API: the checkpoint uses the standard LFM2-VL module names, so it loads without custom code, and `SFTTrainer` can train it. Free the GPU memory, then load the same weights again for training. To train with QLoRA on a smaller GPU, uncomment `quantization_config`. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning).
+Training uses the standard Transformers class for the model's architecture, not the decision API: the checkpoint uses the standard LFM2-VL module names, so it loads without custom code, and `SFTTrainer` can train it. Free the GPU memory, then load the same weights again for training. To train with QLoRA on a smaller GPU, uncomment `quantization_config`. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
 ```python
 import gc

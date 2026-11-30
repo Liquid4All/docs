@@ -59,7 +59,7 @@ Because the baseline is the group itself, GRPO needs no separate value model, wh
 
 This guide trains a model as a phone assistant that picks among 108 tools: calendar, alarms, messages, email, maps, music, settings, smart home, payments, and more. For every request, the model has to pick the right tools among many lookalikes (a text message or a chat message? a timer or a sleep timer?), fill their arguments correctly, ask for missing details, and answer directly when no tool applies.
 
-It trains with GRPO from [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning). There is no supervised warm start, because the model already gets some requests right: it learns from a reward that compares its tool calls with verified gold calls. The guide measures exact-match accuracy before and after training, on requests that use the training tools and on 10 tools that never appear in training.
+It trains with GRPO from [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-the-technique). There is no supervised warm start, because the model already gets some requests right: it learns from a reward that compares its tool calls with verified gold calls. The guide measures exact-match accuracy before and after training, on requests that use the training tools and on 10 tools that never appear in training.
 
 ### Preparation
 
@@ -518,7 +518,7 @@ show(baseline, "Before training")
 
 ### Step 4: Train the model with GRPO
 
-Training takes four parts: the reward function, a balanced training set, the LoRA adapter, and the GRPO configuration. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning).
+Training takes four parts: the reward function, a balanced training set, the LoRA adapter, and the GRPO configuration. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
 The reward is the only signal the model learns from, so it decides what the model gets better at. Prefer deterministic checks, such as parsing, comparing with a known result, or running tests, over a learned reward model. This guide's reward is:
 

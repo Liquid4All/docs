@@ -55,7 +55,7 @@ On Liquid AI's internal evaluation suite, Antidoom reduced doom loops from 12.19
 
 ## Fine-tune LFM with Antidoom
 
-This guide trains a base model to stop looping. It detects doom loops in the model's own generations, builds single-token preference pairs from them, and trains the model with FTPO, using [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning). It compares the doom-loop rate before and after training. The base model hasn't been through Antidoom training, so it still loops.
+This guide trains a base model to stop looping. It detects doom loops in the model's own generations, builds single-token preference pairs from them, and trains the model with FTPO, using [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-the-technique). It compares the doom-loop rate before and after training. The base model hasn't been through Antidoom training, so it still loops.
 
 ### Preparation
 
@@ -725,7 +725,7 @@ lora_model = get_peft_model(model, lora_config)
 lora_model.print_trainable_parameters()
 ```
 
-To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning).
+To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
 Then configure `DPOConfig` and create the `FTPOTrainer`. Because each example trains only a single token position, the gradients are less noisy, so FTPO uses a larger effective batch (4 × 4 gradient accumulation) and larger steps. These values also come from the [Antidoom default config](https://github.com/Liquid4All/antidoom/blob/main/configs/default.yaml).
 

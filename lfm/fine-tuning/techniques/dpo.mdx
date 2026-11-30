@@ -59,7 +59,7 @@ Direct Preference Optimization (DPO), the most common method, measures both answ
 
 This guide trains a model to answer only from retrieved documents, and to reply with a fixed fallback sentence when the answer isn't there. Small models are usually deployed with retrieval: your app finds a few relevant documents, and the model answers from them. The main risk is a confident answer that isn't in the documents.
 
-It trains a post-trained model, which already follows instructions, with DPO in [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning). It measures accuracy on answerable and unanswerable questions before and after training, including on domains that never appear in the training data.
+It trains a post-trained model, which already follows instructions, with DPO in [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-the-technique). It measures accuracy on answerable and unanswerable questions before and after training, including on domains that never appear in the training data.
 
 ### Preparation
 
@@ -293,7 +293,7 @@ show(baseline, "Before training")
 
 ### Step 4: Train the model with DPO
 
-Training takes two steps: configure the LoRA adapter, then run `DPOTrainer` on the preference pairs. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning).
+Training takes two steps: configure the LoRA adapter, then run `DPOTrainer` on the preference pairs. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
 Adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`).
 

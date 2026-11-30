@@ -38,7 +38,7 @@ How much text you need depends on how much the model already knows. Adapting to 
 
 ## Fine-tune LFM with CPT
 
-This guide trains a model on Turkish Wikipedia, a language the model doesn't officially support. It trains with [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning), and measures perplexity on held-out articles and on out-of-distribution web pages, and runs a Turkish grammar test, before and after training.
+This guide trains a model on Turkish Wikipedia, a language the model doesn't officially support. It trains with [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-the-technique), and measures perplexity on held-out articles and on out-of-distribution web pages, and runs a Turkish grammar test, before and after training.
 
 The guide continues training the post-trained model, which keeps its chat abilities for the instruction tuning that usually follows CPT. For large CPT runs, consider starting from the base checkpoint instead. To keep skills your corpus doesn't cover, mix in some general text, or merge the CPT model with the original post-trained model, which can bring back general skills while keeping most of the new ones.
 
@@ -247,7 +247,7 @@ print(f"TurBLiMP accuracy before training: {accuracy:.1%}")
 
 ### Step 4: Train the model with CPT
 
-Training takes two steps: configure the LoRA adapter, then run `SFTTrainer` on the raw text corpus (measuring perplexity before and after). To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning).
+Training takes two steps: configure the LoRA adapter, then run `SFTTrainer` on the raw text corpus (measuring perplexity before and after). To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
 Adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`), with a higher rank than for SFT (`r=64` instead of `r=16`), because the model has more to learn than a task format.
 

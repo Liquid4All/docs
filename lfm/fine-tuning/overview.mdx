@@ -130,7 +130,7 @@ Pick the technique that matches what you need the model to learn:
 | [Verifiable rewards (RLVR)](/lfm/fine-tuning/techniques/grpo) | You can score answers automatically (trained with TRL's GRPO trainer) | [Prompts and a reward function](/lfm/fine-tuning/datasets#prompt-only-datasets-grpo) |
 | [Antidoom](/lfm/fine-tuning/techniques/antidoom) | A reasoning model repeats itself until the context runs out | Prompts (builds preference pairs from model outputs) |
 
-#### Choose LoRA, QLoRA, or full fine-tuning
+Each technique trains with LoRA, QLoRA, or full fine-tuning:
 
 - **LoRA** freezes the model's weights and trains small adapter matrices next to them. It uses far less memory than full fine-tuning, produces a small adapter you can keep separate or merge later, and is used in every technique guide in this section.
 - **QLoRA** works like LoRA but loads the frozen model in 4-bit. It cuts memory further at a small cost in quality—use it when LoRA doesn't fit on your GPU.
@@ -207,17 +207,17 @@ Pick a walkthrough or [cookbook notebook](https://github.com/Liquid4All/cookbook
 
 | Model type | Technique | Guides & notebooks |
 |---|---|---|
-| **Text** | CPT | [LFM3 · TRL](/lfm/fine-tuning/techniques/cpt), [LFM2.5 · Unsloth (completion)](/lfm/fine-tuning/notebooks/unsloth-cpt-text-completion), [LFM2.5 · Unsloth (translation)](/lfm/fine-tuning/notebooks/unsloth-cpt-translation) |
-| | SFT | [LFM3 · TRL](/lfm/fine-tuning/techniques/sft), [LFM2.5 · TRL](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_with_trl.ipynb), [LFM2.5 · Unsloth](/lfm/fine-tuning/notebooks/unsloth-sft) |
-| | DPO | [LFM3 · TRL](/lfm/fine-tuning/techniques/dpo), [LFM2.5 · TRL](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/dpo_with_trl.ipynb) |
-| | RLVR (GRPO) | [LFM3 · TRL](/lfm/fine-tuning/techniques/grpo), [LFM2.5 · TRL (instructions)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_with_trl_ifstruct.ipynb), [LFM2.5 · TRL (verifiable)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_for_verifiable_tasks.ipynb), [LFM2.5 · Unsloth](/lfm/fine-tuning/notebooks/unsloth-grpo) |
-| | Antidoom | [LFM2.5 · TRL](/lfm/fine-tuning/techniques/antidoom) |
-| **Vision** | SFT | [LFM3 · TRL](/lfm/fine-tuning/notebooks/vision-sft), [LFM2.5 · TRL](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_vision_language_model_with_trl.ipynb), [LFM2.5 · Unsloth](/lfm/fine-tuning/notebooks/unsloth-vision-sft), [LFM2.5 · Halo](/lfm/fine-tuning/notebooks/halo-vision-sft) |
-| | RLVR (GRPO) | [LFM3 · TRL](/lfm/fine-tuning/notebooks/vision-rlvr) |
-| **Audio** | SFT | [LFM3 · ASR (voice commands)](/lfm/fine-tuning/notebooks/audio-voice-commands), [LFM3 · TTS (new voice)](/lfm/fine-tuning/notebooks/audio-new-voice) |
-| **Omni** | SFT | [LFM3 · Voice commands](/lfm/fine-tuning/notebooks/omni-voice-commands), [LFM3 · Image Q&A](/lfm/fine-tuning/notebooks/omni-image-qa) |
-| **Decision** | SFT | [d1 · TRL](/lfm/fine-tuning/notebooks/decision-sft), [d1 · Unsloth](/lfm/fine-tuning/notebooks/unsloth-decision-sft) |
-| **MoE** | SFT | [LFM2.5 · Halo](/lfm/fine-tuning/notebooks/halo-moe-sft) |
+| **Text** | CPT | [TRL (LFM3)](/lfm/fine-tuning/techniques/cpt), [Unsloth (LFM2.5, text completion)](/lfm/fine-tuning/notebooks/unsloth-cpt-text-completion), [Unsloth (LFM2.5, translation)](/lfm/fine-tuning/notebooks/unsloth-cpt-translation) |
+| | SFT | [TRL (LFM3)](/lfm/fine-tuning/techniques/sft), [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_with_trl.ipynb), [Unsloth (LFM2.5)](/lfm/fine-tuning/notebooks/unsloth-sft) |
+| | DPO | [TRL (LFM3)](/lfm/fine-tuning/techniques/dpo), [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/dpo_with_trl.ipynb) |
+| | RLVR (GRPO) | [TRL (LFM3)](/lfm/fine-tuning/techniques/grpo), [TRL (LFM2.5, instruction following)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_with_trl_ifstruct.ipynb), [TRL (LFM2.5, verifiable tasks)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_for_verifiable_tasks.ipynb), [Unsloth (LFM2.5)](/lfm/fine-tuning/notebooks/unsloth-grpo) |
+| | Antidoom | [TRL (LFM2.5)](/lfm/fine-tuning/techniques/antidoom) |
+| **Vision** | SFT | [TRL (LFM3)](/lfm/fine-tuning/notebooks/vision-sft), [TRL (LFM2.5)](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_vision_language_model_with_trl.ipynb), [Unsloth (LFM2.5)](/lfm/fine-tuning/notebooks/unsloth-vision-sft), [Halo (LFM2.5)](/lfm/fine-tuning/notebooks/halo-vision-sft) |
+| | RLVR (GRPO) | [TRL (LFM3)](/lfm/fine-tuning/notebooks/vision-rlvr) |
+| **Audio** | SFT | [Transformers (LFM3, voice commands)](/lfm/fine-tuning/notebooks/audio-voice-commands), [Transformers (LFM3, new voice)](/lfm/fine-tuning/notebooks/audio-new-voice) |
+| **Omni** | SFT | [Transformers (LFM3, voice commands)](/lfm/fine-tuning/notebooks/omni-voice-commands), [Transformers (LFM3, spoken image Q&A)](/lfm/fine-tuning/notebooks/omni-image-qa) |
+| **Decision** | SFT | [TRL (d1)](/lfm/fine-tuning/notebooks/decision-sft), [Unsloth (d1)](/lfm/fine-tuning/notebooks/unsloth-decision-sft) |
+| **MoE** | SFT | [Halo (LFM2.5)](/lfm/fine-tuning/notebooks/halo-moe-sft) |
 
 ## Troubleshooting
 

@@ -20,7 +20,7 @@ Compared with SFT on a text model, each training example holds an image and a sp
 
 This guide trains an omni model to answer spoken questions about medical images, a visual question answering (VQA) task: a clinician looks at a CT, MRI, X-ray, or other scan, asks a question out loud, and the model picks the right option. The written questions come from a medical VQA dataset, and the model's own text-to-speech turns them into spoken questions.
 
-The guide trains the language model with the Transformers `Trainer` and [LoRA](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning), with the vision and audio encoders frozen, and measures multiple-choice accuracy on 200 held-out questions before and after training.
+The guide trains the language model with the Transformers `Trainer` and [LoRA](/lfm/fine-tuning/overview#choose-the-technique), with the vision and audio encoders frozen, and measures multiple-choice accuracy on 200 held-out questions before and after training.
 
 ### Preparation
 
@@ -291,7 +291,7 @@ print(f"Accuracy before fine-tuning: {accuracy_before:.1%}")
 
 ### Step 4: Train the omni model with SFT
 
-Training takes two steps: add LoRA adapters to the language model, then run the Transformers `Trainer`, which trains on the loss the model returns. The collate function from Step 2 builds the image, audio, and text batches and masks the prompt. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning).
+Training takes two steps: add LoRA adapters to the language model, then run the Transformers `Trainer`, which trains on the loss the model returns. The collate function from Step 2 builds the image, audio, and text batches and masks the prompt. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
 In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The code selects the language model's layers with a regular expression, so the vision and audio encoders stay frozen.
 

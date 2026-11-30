@@ -20,7 +20,7 @@ Compared with RLVR on a text model, each prompt holds an image, a processor turn
 
 ## Fine-tune a vision LFM with GRPO
 
-This guide trains a vision model to turn pictures of math formulas into LaTeX, in a single `$$ ... $$` block. It trains with Group Relative Policy Optimization (GRPO) from [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning), with two rewards: one for the format of the answer, and one for how close the LaTeX is to the reference. The model keeps thinking on: it reasons before it answers, and the training also keeps its reasoning short. The guide measures the format rate, exact match, similarity, and output length before and after training, on formulas the model never saw.
+This guide trains a vision model to turn pictures of math formulas into LaTeX, in a single `$$ ... $$` block. It trains with Group Relative Policy Optimization (GRPO) from [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-the-technique), with two rewards: one for the format of the answer, and one for how close the LaTeX is to the reference. The model keeps thinking on: it reasons before it answers, and the training also keeps its reasoning short. The guide measures the format rate, exact match, similarity, and output length before and after training, on formulas the model never saw.
 
 LaTeX is a good fit for RLVR: code can check the format of an answer and compare it with the reference, and there are many ways to reason toward the right one.
 
@@ -294,7 +294,7 @@ show(baseline, "Before training")
 
 ### Step 4: Train the vision model with GRPO
 
-Training takes two parts: the LoRA adapter and the GRPO configuration, which uses the two rewards from Step 2. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-lora-qlora-or-full-fine-tuning).
+Training takes two parts: the LoRA adapter and the GRPO configuration, which uses the two rewards from Step 2. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
 In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The vision encoder uses some of the same names, so the code selects the language model's layers with a regular expression and leaves the vision encoder frozen.
 
