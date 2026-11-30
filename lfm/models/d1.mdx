@@ -27,12 +27,12 @@ Pick the hosted model with the `model` field. All three use the same endpoint an
 | Model | Inputs | Input price (per 1M tokens) | Input limit per question | Description |
 | ----- | ----- | ----- | ----- | ----- |
 | `d1.3-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Latest ultra release; adds ranked choices, digit-by-digit reads, and audio timestamps. |
-| `d1.2-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Previous ultra release, still available. |
+| `d1.2-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Previous ultra model. |
 | `d1.2` | Text, images, audio | $0.02 | 65,536 tokens | Default hosted decision model. Faster, at less than half the price. |
 
 The input limit counts a question with the state, images, and audio. Each question is also limited to 250,000 bytes of text, which text in Chinese, Japanese, or Korean can reach before the token limit.
 
-The shared examples below use `d1.2`. Replace it with `d1.3-ultra` to use the latest ultra release; the d1.3-only examples set that ID explicitly. `d1.2-ultra` remains available and is not deprecated. Check [Console](https://console.liquid.ai/dashboard/models) for current prices and your organization's rate limits.
+The examples below use `d1.2`. Replace it with `d1.3-ultra` for the latest ultra model. Check [Console](https://console.liquid.ai/dashboard/models) for current prices and your organization's rate limits.
 
 <Note>
 `d1.1`, `d1-ultra`, and the earlier `d1` are deprecated. They still answer Noul, Choice, and Score questions, but not the new tasks or audio. To migrate, change `model` to `d1.2` (from `d1` or `d1.1`) or `d1.3-ultra` (from `d1-ultra`). The request and response format is unchanged for these shared question types. See [Deprecations](/lfm/help/deprecations#deprecated-api-models).
@@ -973,7 +973,7 @@ response = requests.post(
 
 ### Typed Answer Tips
 
-- **Read from text:** span-based reads and `spans` point into the text state. Send the document's text (from a PDF's text layer or OCR) as the state. To read a number or date directly from an image or audio, use d1.3-ultra with [`"parts": true`](#digit-by-digit-reads).
+- **Read from text:** span-based reads and `spans` point into the text state. Send the document's text (from a PDF's text layer or OCR) as the state. To read a number or date directly from an image or audio, use d1.3-ultra with [`"parts": true`](#read-numbers-and-dates-from-images-and-audio).
 - **Positions:** `span` counts Unicode code points of the state, end excluded.
 - **JSON states:** when `state` is a JSON object (not a string), positions count the state as rendered with 2-space indentation, and each value read also has a `path`, the [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) of the string it lies in, such as `/customer/phone`.
 - **Ask spans on their own:** a `spans` question asked in the same request as other question types can return fewer passages. Send it in its own request for the best recall.
@@ -981,50 +981,63 @@ response = requests.post(
 
 ## d1.3-ultra Features
 
-These features require `model: "d1.3-ultra"`; `d1.2` and `d1.2-ultra` return `422` for these question types. Send requests over HTTP, as in the examples below, rather than through the TypeSafe SDKs.
+`d1.3-ultra` answers three more kinds of question. Other models return `422` on them, and the TypeSafe SDKs don't send them, so call the API over HTTP.
 
-### Ranked Choices
+### Rank Options
 
-Set `"order": true` on a single-answer `choice` question to return an `order` array of option names, sorted from highest to lowest probability. The answer still includes `choice`, `probabilities`, and `confidence`. Set `top` to return only the first few options; it must be between 1 and the number of options. Ranking cannot be combined with `"multiple": true`.
+Add `"order": true` to a single-answer `choice` to get the options ranked from most to least likely. Add `top` to keep only the first few.
 
-```bash
-curl -s https://api.liquid.ai/decisions/v1/systemone \
-  -H "Authorization: Bearer $LIQUID_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "d1.3-ultra",
-    "state": "We are a 12-person studio. We need shared workspaces and single sign-on, but no audit logs or dedicated support.",
-    "questions": {
-      "plan": {
-        "type": "choice",
-        "instructions": "Which plan fits this customer best?",
-        "order": true,
-        "top": 3,
-        "criteria": {
-          "free": "One person, core features",
-          "team": "Small teams, shared workspaces",
-          "business": "Single sign-on and admin controls",
-          "enterprise": "Audit logs, dedicated support, custom contracts"
-        }
-      }
-    }
-  }'
+```python
+response = requests.post(
+    "https://api.liquid.ai/decisions/v1/systemone",
+    headers={"Authorization": f"Bearer {os.environ['LIQUID_API_KEY']}"},
+    json={
+        "model": "d1.3-ultra",
+        "state": "We are a 12-person studio. We need shared workspaces and single sign-on, but no audit logs or dedicated support.",
+        "questions": {
+            "plan": {
+                "type": "choice",
+                "instructions": "Which plan fits this customer best?",
+                "order": True,
+                "top": 3,
+                "criteria": {
+                    "free": "One person, core features",
+                    "team": "Small teams, shared workspaces",
+                    "business": "Single sign-on and admin controls",
+                    "enterprise": "Audit logs, dedicated support, custom contracts",
+                },
+            },
+        },
+    },
+)
 ```
 
-### Digit-by-Digit Reads
+**Response** (`answers` field):
 
-Set `"parts": true` on a `number` or `date` question to read a value digit by digit. This lets the model read an amount shown in a picture or a date spoken in audio, even when that value is absent from the text state. It reads a value from the input; it does not estimate one. Do not combine `parts` with a numeric `range`.
+```json
+{
+  "plan": {
+    "type": "choice",
+    "choice": "business",
+    "probabilities": {"free": 0.007, "team": 0.05, "business": 0.938, "enterprise": 0.005},
+    "confidence": 0.918,
+    "order": ["business", "team", "free"]
+  }
+}
+```
 
-The answer includes the value, `text`, `found`, and `confidence`; `span` is `null` because the value need not occur in the text state. Set `"parts": false` to keep a span-based read. When `parts` is omitted, d1.3-ultra uses a digit-by-digit read if the state is missing, empty, or whitespace-only; otherwise it uses the span-based read. Set it explicitly when the request has a text state but the value is only in an image or clip.
+`top` needs `order` and runs from 1 to the number of options. A `multiple` choice can't be ranked.
+
+### Read Numbers and Dates from Images and Audio
+
+A `number` or `date` question with `"parts": true` reads the value digit by digit from an image or a clip, so the value doesn't need to be in the state.
 
 ```python
 import base64
-import os
-import pathlib
+from pathlib import Path
 
-import requests
+receipt = base64.b64encode(Path("receipt.png").read_bytes()).decode("ascii")
 
-receipt = base64.b64encode(pathlib.Path("receipt.png").read_bytes()).decode("ascii")
 response = requests.post(
     "https://api.liquid.ai/decisions/v1/systemone",
     headers={"Authorization": f"Bearer {os.environ['LIQUID_API_KEY']}"},
@@ -1041,29 +1054,37 @@ response = requests.post(
             },
         },
     },
-    timeout=120,
 )
-response.raise_for_status()
-print(response.json()["answers"]["total"])
 ```
 
-Replace `receipt.png` with your own receipt. Use `"type": "date"` with `"parts": true` to read a date instead; omit `unit` for a date question.
+**Response** (`answers` field):
 
-### Audio Timestamps
+```json
+{
+  "total": {
+    "type": "number",
+    "number": 10.88,
+    "unit": "USD",
+    "text": "10.88",
+    "span": null,
+    "found": 1,
+    "confidence": 0.999
+  }
+}
+```
 
-Use `time` to locate one passage in a recording, or `times` to find every occurrence, such as each mention of a product. These questions require exactly one clip in `audio`, within the [audio limits](#audio-requirements).
+The answer has no `span` and adds `confidence`. Without `parts`, d1.3-ultra reads digit by digit only when the state is empty. Otherwise it looks for the value in the state's text, and a value shown only in the image comes back with `found` near 0. `parts` can't be combined with `range`.
 
-- `time` returns `start`, `end` (seconds from the start of the clip), and `found`. When the passage is absent (`found` under 0.5), `start` and `end` are `null`.
-- `times` returns a `times` array, each entry with `start`, `end`, and `found`, plus `count`, `at_least`, and `presence`. Its optional `max` is 1–64 (16 by default). `at_least` means every available answer slot was filled, so more occurrences may exist.
+### Find Moments in Audio
+
+A `time` question finds one passage in the request's audio clip, and a `times` question finds every one. Both need exactly one clip.
 
 ```python
 import base64
-import os
-import pathlib
+from pathlib import Path
 
-import requests
+clip = base64.b64encode(Path("call.wav").read_bytes()).decode("ascii")
 
-clip = base64.b64encode(pathlib.Path("call.wav").read_bytes()).decode("ascii")
 response = requests.post(
     "https://api.liquid.ai/decisions/v1/systemone",
     headers={"Authorization": f"Bearer {os.environ['LIQUID_API_KEY']}"},
@@ -1072,20 +1093,34 @@ response = requests.post(
         "state": None,
         "audio": [f"data:audio/wav;base64,{clip}"],
         "questions": {
-            "refund_mentions": {
+            "refunds": {
                 "type": "times",
-                "instructions": "Find every time the caller asks for a refund.",
+                "instructions": "Every time the caller asks for a refund.",
                 "max": 8,
             },
         },
     },
-    timeout=120,
 )
-response.raise_for_status()
-print(response.json()["answers"]["refund_mentions"])
 ```
 
-Replace `call.wav` with your own recording. To find one passage, use `"type": "time"` and omit `max`.
+**Response** (`answers` field, `presence` shortened):
+
+```json
+{
+  "refunds": {
+    "type": "times",
+    "times": [
+      {"start": 3.32, "end": 4.8, "found": 0.997},
+      {"start": 8.16, "end": 9.96, "found": 0.991}
+    ],
+    "count": 2,
+    "at_least": false,
+    "presence": [0.997, 0.991, 0.003, "..."]
+  }
+}
+```
+
+`start` and `end` are seconds from the start of the clip. `times` reads up to `max` passages (16 by default, at most 64), like [`spans`](#find-every-passage). A `time` answer has `start`, `end`, and `found`, and its times are `null` when `found` is under 0.5.
 
 ## Image Inputs
 
@@ -1348,7 +1383,7 @@ A request is billed its images once, however many questions it asks: two questio
 
 ## Audio Inputs
 
-d1.3-ultra, d1.2, and d1.2-ultra also take audio. A clip can be what you ask about, such as a call, a voice message, or a recording to check for a siren. Questions are always written as text. d1.3-ultra can also [locate passages in the recording](#audio-timestamps).
+d1.3-ultra, d1.2, and d1.2-ultra also take audio. A clip can be what you ask about, such as a call, a voice message, or a recording to check for a siren. Questions are always written as text. d1.3-ultra can also [find moments in the recording](#find-moments-in-audio).
 
 ### Recordings to Decide On
 

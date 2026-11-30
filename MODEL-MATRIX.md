@@ -49,7 +49,7 @@ MLX/ONNX "Yes" means a repo exists (LiquidAI, or mlx-community/onnx-community wh
 | **Decision** |
 | d1-3B | `LiquidAI/d1-3B` | system_one (remote code) | /v1/systemone | NO | NO | Yes (mlx-vlm) | NO | Deprecated; use d1-2B. Also d1-3B-w8a8 (torchao INT8) |
 | d1-omni-600M | `LiquidAI/d1-omni-600M` | system_one (remote code) | /v1/systemone | NO | NO | Yes (mlx-vlm) | NO | Text + images or audio; 16K ctx |
-| d1.3-ultra / d1.2 / d1.2-ultra | API only (`api.liquid.ai/decisions/v1/systemone`) | -- | -- | -- | -- | -- | -- | Text, images, audio, typed answers. Only d1.3-ultra adds ranked choices, digit-by-digit number/date reads, and audio timestamps. d1.2-ultra is not deprecated; d1.1, d1-ultra, and d1 are deprecated |
+| d1.3-ultra / d1.2 / d1.2-ultra | API only (`api.liquid.ai/decisions/v1/systemone`) | -- | -- | -- | -- | -- | -- | Text, images, audio, typed answers. Only d1.3-ultra adds ranked choices, digit-by-digit number/date reads, and audio timestamps. d1.1, d1-ultra, and d1 are deprecated |
 | **LFM2 Text** |
 | 24B-A2B | `LiquidAI/LFM2-24B-A2B` | Standard | Standard | Standard | Standard | Yes | Yes | Deprecated; use LFM2.5-24B-A2B |
 | 2.6B | `LiquidAI/LFM2-2.6B` | Standard | Standard | Standard | Standard | Yes | Yes | Deprecated; use LFM2.5-2.6B |
