@@ -1650,7 +1650,7 @@
       line-height: 1.35;
       background-color: var(--lfm-fg) !important;
       color: var(--lfm-fg-inverse) !important;
-      border-radius: 999px !important;
+      border-radius: var(--lfm-radius) !important;
     }
 
     .ft-flow-title {
