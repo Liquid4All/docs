@@ -374,7 +374,7 @@ print(f"Baseline accuracy: {baseline_accuracy:.1%}")
 
 ### Step 4: Train the decision model with SFT
 
-Training uses the standard Transformers class for the model's architecture, not the decision API: the checkpoint uses the standard LFM2-VL module names, so it loads without custom code, and `SFTTrainer` can train it. Free the GPU memory, then load the same weights again for training. To train with QLoRA on a smaller GPU, uncomment `quantization_config`. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
+Training uses the standard Transformers class for the model's architecture, not the decision API: the checkpoint uses standard Transformers module names, so it loads without custom code, and `SFTTrainer` can train it. Free the GPU memory, then load the same weights again for training. To train with QLoRA on a smaller GPU, uncomment `quantization_config`. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
 
 ```python
 import gc
