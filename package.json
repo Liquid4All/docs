@@ -5,6 +5,7 @@
   "scripts": {
     "snapshot:update": "tsx scripts/generateLinkSnapshot.ts --update",
     "snapshot:check": "tsx scripts/generateLinkSnapshot.ts --check",
+    "notebooks:convert": "tsx scripts/convertNotebooks.ts",
     "prepare": "husky"
   },
   "devDependencies": {
