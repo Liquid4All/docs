@@ -1,12 +1,12 @@
 ---
-title: "Datasets"
-description: "Dataset formats for SFT, DPO, and VLM fine-tuning"
+title: "Data preparation"
+description: "Prepare datasets for CPT, SFT, DPO, GRPO, and retrieval fine-tuning across text, vision, audio, and omni models"
 ---
 
 Different training methods require specific dataset formats. For the complete reference, see the [TRL Dataset Formats documentation](https://huggingface.co/docs/trl/en/dataset_formats).
 
 <Tip>
-  [Liquid Finetune](/lfm/fine-tuning/liquid-finetune) can load and validate these dataset shapes before launch, including text, preference, GRPO, tool-calling, and VLM datasets.
+  [Liquid Finetune](/lfm/fine-tuning/liquid-finetune) can load and validate these dataset shapes before launch, including text, preference, GRPO, tool-calling, VLM, and retrieval datasets.
 </Tip>
 
 ## Dataset Sources & File Types
@@ -21,9 +21,164 @@ Different training methods require specific dataset formats. For the complete re
   We've curated a number of high quality, popular instruction and preference datasets [here](https://github.com/mlabonne/llm-datasets).
 </Tip>
 
-## Text Datasets
+### Load Your Data
 
-### Instruction Datasets (SFT)
+Load local files or Hub datasets with the `datasets` library, then hold out a test set before training:
+
+```python
+from datasets import load_dataset
+
+# Local JSONL file
+dataset = load_dataset("json", data_files="train.jsonl", split="train")
+# Local Parquet file
+# dataset = load_dataset("parquet", data_files="train.parquet", split="train")
+# Dataset on the Hugging Face Hub
+# dataset = load_dataset("HuggingFaceTB/smoltalk", "metamathqa-50k", split="train")
+
+# Hold out a test set and freeze it before training
+splits = dataset.train_test_split(test_size=0.1, seed=42)
+train_dataset, eval_dataset = splits["train"], splits["test"]
+```
+
+Without `split="train"`, `load_dataset` returns a `DatasetDict`, so index it with `dataset["train"]` before you access rows.
+
+## How LFM3 Reads Your Training Data
+
+Pass conversations as `messages` and let the trainer apply the model's chat template. TRL's `SFTTrainer` renders each row with the tokenizer or processor you pass as `processing_class`, so the model sees your data in the same format as in production.
+
+Here is one training row, a two-turn conversation with a tool call, as the LFM3 chat template renders it. Turn on **Show trained tokens** to see which tokens the model learns from.
+
+<TrainingRowViewer />
+
+<Accordion title="Rendered text">
+  ```text
+  <|startoftext|><|im_start|>system
+  You are an inventory assistant.
+
+  <tools>
+  {"name": "get_stock", "description": "Look up units in stock", "parameters": {"type": "object", "properties": {"sku": {"type": "string"}}, "required": ["sku"]}}
+  </tools><|im_end|>
+  <|im_start|>user
+  List open orders.<|im_end|>
+  <|im_start|>assistant
+  <think></think>There are 3 open orders.<|im_end|>
+  <|im_start|>user
+  How many units of SKU-9 are left?<|im_end|>
+  <|im_start|>assistant
+  <think>I should check stock.</think><tool_call>
+  <function=get_stock>
+  <parameter=sku>
+  SKU-9
+  </parameter>
+  </function>
+  </tool_call><|im_end|>
+  <|im_start|>tool
+  <tool_response>
+  {"units": 142}
+  </tool_response><|im_end|>
+  <|im_start|>assistant
+  <think>The tool says 142.</think>There are 142 units left.<|im_end|>
+  ```
+</Accordion>
+
+| Token | Purpose |
+|---|---|
+| `<\|startoftext\|>` | Starts the conversation. |
+| `<\|im_start\|>` ... `<\|im_end\|>` | Open and close every turn. The role (`system`, `user`, `assistant`, or `tool`) follows `<\|im_start\|>`. |
+| `<think>` ... `</think>` | Hold the model's reasoning at the start of an assistant turn. |
+| `<tools>` ... `</tools>` | Hold the tool definitions, inside the system turn. |
+| `<tool_call>` | Holds a tool call, with `<function=...>` and one `<parameter=...>` block per argument. |
+| `<tool_response>` | Holds a tool result, inside a `tool` turn. |
+| `<\|vision_start\|><\|image\|><\|vision_end\|>` | Marks an input image. The processor replaces `<\|image\|>` with the image's embeddings. |
+| `<\|vision_start\|><\|video\|><\|vision_end\|>` | Marks an input video. |
+| `<\|audio\|>` | Marks an input audio clip. Depending on the model, it sits inside a `<\|vision_start\|>` ... `<\|vision_end\|>` span, like images and video. |
+| `<\|audio_start\|>` | Opens speech in an assistant answer. |
+| `<\|audio_out\|>` | Stands for one frame of speech in an assistant answer. The model's speech codes replace it during training. |
+| `<\|mixed_start\|>` | Opens interleaved text and speech in an assistant answer. |
+
+See [Chat template](/lfm/key-concepts/chat-template) for examples of each message type.
+
+### What the Model Learns From
+
+Set `assistant_only_loss=True` in `SFTConfig` for `messages` datasets, or `completion_only_loss=True` for prompt-completion datasets. The model then learns only from the assistant turns: their reasoning, tool calls, answers, and closing `<|im_end|>`. System, user, and tool turns still give context, but don't count toward the loss.
+
+Without masking, most of the loss goes to predicting the system prompt, tool definitions, and user messages instead of the answers, especially when prompts are long.
+
+### Reasoning Across Turns
+
+The chat template keeps reasoning only for the assistant turns after the last user message. Reasoning from earlier turns becomes an empty `<think></think>`, the same way the model sees its conversation history at inference. In the example above, the first answer loses its reasoning, while the reasoning before and after the tool call stays.
+
+So put reasoning on the turns you want the model to learn it from, and expect it to be dropped from earlier turns. To keep the reasoning of every turn, pass `preserve_thinking=True` to the chat template.
+
+### Multi-Turn Conversations and Tool Calls
+
+Keep a whole conversation in one row: the model learns from every assistant turn in it, using the earlier turns as context.
+
+In a tool-calling turn, the assistant writes the call, the tool result arrives in its own `tool` turn, and the assistant answers in a new turn. Each assistant step is trained; the tool result isn't.
+
+### Before You Train
+
+- **Don't pre-render rows or add special tokens yourself.** The chat template adds `<|startoftext|>` and all turn markers. Adding them in your data duplicates them.
+- **Keep training and production formatting identical.** Use the same chat template, system prompt, and tool definitions in both.
+- **Raw text for CPT doesn't use the chat template.** See [Continued Pre-Training Datasets](#continued-pre-training-datasets-cpt).
+
+### Check Your First Row
+
+Before you train, print one row and render it with the chat template to check that it looks like what the model sees in production:
+
+```python
+from transformers import AutoTokenizer
+
+tokenizer = AutoTokenizer.from_pretrained("LiquidAI/LFM3-1.7B", trust_remote_code=True)
+
+row = train_dataset[0]
+print(row)
+print(tokenizer.apply_chat_template(row["messages"], tools=row.get("tools"), tokenize=False))
+```
+
+For vision, audio, and omni models, use the model's `AutoProcessor` instead of the tokenizer.
+
+## How Much Data
+
+Quality and distribution matter more than volume: match the inputs your model sees in production.
+
+- **SFT**: most task fine-tunes use 500 to 5,000 examples. Start with a smaller, high-quality set and a short LoRA run, compare the result with the base model on your test set, then add examples where the evaluation shows gaps.
+- **GRPO**: the model learns from its own answers, so a few hundred prompts can be enough. The [vision GRPO notebook](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_vl_grpo_with_trl.ipynb) trains on 240 images.
+- **CPT**: count tokens, not rows. The [CPT notebook](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_cpt_with_trl.ipynb) teaches Turkish with 3,000 Wikipedia articles.
+
+When you collect more data later, retrain from the base model on the combined dataset. It gives more predictable results than training an already fine-tuned checkpoint on the new examples only.
+
+## Generate Synthetic Data
+
+You can generate training data with a larger teacher model. Check that the teacher's license and terms allow using its outputs to train other models.
+
+- **Build the test set first**, from real examples where possible, and keep it separate from the generated data.
+- **Cover the real input distribution.** Teachers tend to write longer, cleaner inputs than production users. Ask for short and messy variants too.
+- **Balance the outputs.** Make sure every class, output shape, and edge case appears often enough.
+- **Validate every generated row with code**: valid JSON, valid tool calls, correct format. Drop rows that fail.
+- **Remove duplicates and near-duplicates**, and check that no generated row matches your test set.
+- **Use a different model to judge quality** than the one that generated the data.
+
+## Continued Pre-Training Datasets (CPT)
+
+To teach a model a new language or domain, train on raw text. Each document is one row in a `text` column, which is the format TRL expects for plain language modeling:
+
+```json
+{
+  "text": "<document title>\n\n<document text><end-of-sequence token>"
+}
+```
+
+Append the tokenizer's end-of-sequence token (`tokenizer.eos_token`) to each document so the model learns where documents end. Raw text doesn't use the chat template.
+
+**Example**: [wikimedia/wikipedia](https://huggingface.co/datasets/wikimedia/wikipedia)
+
+CPT shifts the model toward your corpus and can weaken skills the corpus doesn't cover. Mix in some general text if you need to keep them, and run SFT afterwards to restore instruction following in the chat format.
+
+## Instruction Datasets (SFT)
+
+<Tabs>
+<Tab title="Text">
 
 Conversational format with a `messages` array:
 
@@ -39,44 +194,80 @@ Conversational format with a `messages` array:
 
 Roles: `system` (optional), `user`, `assistant`. Multi-turn conversations are supported by alternating user/assistant messages.
 
+<Note>
+  **Do I need a system prompt?** Train with the system prompt you use in production, word for word. If production sends no system prompt, leave it out of the training data too.
+</Note>
+
 **Example**: [HuggingFaceTB/smoltalk](https://huggingface.co/datasets/HuggingFaceTB/smoltalk/viewer/metamathqa-50k)
 
 You may encounter datasets in other formats (standard prompt-completion or conversational prompt-completion). Convert these to the `messages` format with `role` and `content` fields to ensure reliable generations.
 
-### Preference Datasets (DPO)
+</Tab>
+<Tab title="Tool calling">
 
-Chosen and rejected completions for the same prompt. Use the **explicit** format which separates the prompt from each answer:
+Keep tool calls as structured `tool_calls` on assistant messages, put tool results in `tool` messages, and pass the tool definitions in a `tools` column. The chat template renders the calls in LFM3's XML format.
 
 ```json
 {
-  "prompt": [{"role": "user", "content": "What is 2+2?"}],
-  "chosen": [{"role": "assistant", "content": "2+2 equals 4."}],
-  "rejected": [{"role": "assistant", "content": "2+2 equals 5."}]
+  "messages": [
+    {"role": "user", "content": "What is the status of candidate 12345?"},
+    {"role": "assistant", "tool_calls": [{
+      "type": "function",
+      "function": {"name": "get_candidate_status", "arguments": {"candidate_id": "12345"}}
+    }]},
+    {"role": "tool", "content": "[{\"candidate_id\": \"12345\", \"status\": \"Interview Scheduled\"}]"},
+    {"role": "assistant", "content": "Candidate 12345 has an interview scheduled."}
+  ],
+  "tools": [{
+    "type": "function",
+    "function": {
+      "name": "get_candidate_status",
+      "description": "Get the status of a job candidate",
+      "parameters": {"type": "object", "properties": {"candidate_id": {"type": "string"}}, "required": ["candidate_id"]}
+    }
+  }]
 }
 ```
 
-**Example**: [mlabonne/orpo-dpo-mix-40k](https://huggingface.co/datasets/mlabonne/orpo-dpo-mix-40k)
+`function.arguments` must be a mapping, not a JSON string.
 
-Preference datasets also exist in an **implicit** format where the prompt is embedded in both chosen and rejected. The explicit format is recommended—convert implicit datasets before training. The `DPOTrainer` will automatically convert implicit to explicit if needed.
+Datasets in the OpenAI format work as they are: the LFM3 chat template reads structured `tool_calls` directly. For the LFM2 and LFM2.5 tool-call formats, see [Tool use](/lfm/key-concepts/tool-use).
 
-### Prompt-Only Datasets (GRPO)
+</Tab>
+<Tab title="Thinking">
 
-For reinforcement learning methods like GRPO, only prompts are provided. Completions are generated during training and evaluated by reward functions:
+Reasoning models like LFM3 can think before they answer. Train in the same mode you use in production.
+
+**Keep reasoning on**: put the reasoning in a `reasoning_content` field of the assistant message. The chat template writes it between `<think>` and `</think>`:
 
 ```json
 {
-  "prompt": [
-    {"role": "system", "content": "Solve the math problem step by step."},
-    {"role": "user", "content": "What is 15 * 23?"}
+  "messages": [
+    {"role": "system", "content": "Extract the receipt in the picture into a JSON object."},
+    {"role": "user", "content": "Extract this receipt."},
+    {"role": "assistant",
+     "reasoning_content": "The receipt reads, line by line:\n...\n\nNow I fill the schema from these lines.",
+     "content": "{\"items\": [...], \"total\": \"...\"}"}
   ]
 }
 ```
 
-**Example**: [AI-MO/NuminaMath-TIR](https://huggingface.co/datasets/AI-MO/NuminaMath-TIR/viewer/default/train)
+Keep the reasoning short and grounded in the input, so the model learns a reasoning style that leads to the answer.
 
-## Vision Datasets
+**Turn reasoning off**: add a `chat_template_kwargs` column. TRL passes it to the chat template:
 
-### Vision Datasets (VLM-SFT)
+```json
+{
+  "prompt": [{"role": "user", "content": "<document>"}],
+  "completion": [{"role": "assistant", "content": "{\"invoice_number\": \"...\"}"}],
+  "chat_template_kwargs": {"enable_thinking": false}
+}
+```
+
+Use `enable_thinking=False` at inference too. See [Thinking](/lfm/key-concepts/thinking) for which models support each mode.
+
+</Tab>
+<Tab title="Vision">
 
 For vision-language models, content uses typed arrays with a separate `images` column:
 
@@ -97,6 +288,24 @@ Images must be RGB format. The `{"type": "image"}` placeholder indicates where t
 
 **Example**: [HuggingFaceH4/llava-instruct-mix-vsft](https://huggingface.co/datasets/HuggingFaceH4/llava-instruct-mix-vsft)
 
+For several images in one row, add one `{"type": "image"}` placeholder per image, in the same order as the `images` list:
+
+```json
+{
+  "messages": [
+    {"role": "user", "content": [
+      {"type": "image"},
+      {"type": "image"},
+      {"type": "text", "text": "What changed between these two photos?"}
+    ]},
+    {"role": "assistant", "content": [{"type": "text", "text": "The car in the second photo is parked further left."}]}
+  ],
+  "images": ["<PIL.Image in RGB>", "<PIL.Image in RGB>"]
+}
+```
+
+To keep the model's text skills while training on images, you can mix text-only rows into the same dataset. Give them an empty `images` list.
+
 <Accordion title="Loading Images with PIL">
   You can map a preprocessing function like this to your dataset to load and prepare images for training:
 
@@ -116,3 +325,266 @@ Images must be RGB format. The `{"type": "image"}` placeholder indicates where t
   dataset = dataset.map(load_image)
   ```
 </Accordion>
+
+</Tab>
+<Tab title="Audio input">
+
+For audio models, the recording goes in the user turn as a typed `audio` entry, and the assistant answers in text:
+
+```json
+{
+  "messages": [
+    {"role": "system", "content": "Convert the spoken command into a Home Assistant function call."},
+    {"role": "user", "content": [
+      {"type": "audio", "audio": "<16 kHz mono waveform>"}
+    ]},
+    {"role": "assistant", "content": "HassTurnOff|$name=oven"}
+  ]
+}
+```
+
+Audio must be a 16 kHz mono waveform. Resample recordings at other sample rates before training. Train on the assistant's answer only: mask every token up to and including the assistant header with `-100`.
+
+**Example**: [Paulescu/OHF-Voice-audio-20260504](https://huggingface.co/datasets/Paulescu/OHF-Voice-audio-20260504)
+
+<Accordion title="Resampling audio to 16 kHz">
+  You can map a function like this to decode and resample recordings stored as WAV bytes:
+
+  ```python
+  import io
+  import librosa
+  import soundfile as sf
+
+  def load_16k(wav_bytes):
+      wav, sr = sf.read(io.BytesIO(wav_bytes), dtype="float32")
+      return librosa.resample(wav, orig_sr=sr, target_sr=16_000)
+  ```
+</Accordion>
+
+</Tab>
+<Tab title="Audio output">
+
+To teach the model a new voice, pair each text with a recording of it. Encode every recording into speech codes once, before training, with `processor.encode_audio()`. It takes a 24 kHz mono waveform and returns one frame of 12 codes per 80 ms:
+
+```json
+{
+  "normalized_text": "<transcript of the recording>",
+  "codes": "<num_frames × 12 speech codes>"
+}
+```
+
+Each training conversation then uses the text as the user turn and the speech as the assistant turn:
+
+```text
+<|im_start|>system
+Perform TTS in American English using Linda's voice.<|im_end|>
+<|im_start|>user
+{text}<|im_end|>
+<|im_start|>assistant
+<|audio_start|><|audio_out|> × (num_frames + 1)<|im_end|>
+```
+
+Each `<|audio_out|>` placeholder stands for one speech frame. The extra last frame marks the end of speech.
+
+**Example**: [MikhailT/lj-speech](https://huggingface.co/datasets/MikhailT/lj-speech)
+
+</Tab>
+<Tab title="Omni">
+
+For omni models, a user turn can combine images, audio, and text as typed entries:
+
+```json
+{
+  "messages": [
+    {"role": "system", "content": "Answer questions about the provided image. Base every answer only on what can be seen. Respond with text."},
+    {"role": "user", "content": [
+      {"type": "image", "image": "<PIL.Image in RGB>"},
+      {"type": "audio", "audio": "<16 kHz mono waveform>"},
+      {"type": "text", "text": "Options:\n(A) Pancreatic lesion\n(B) Brain hemorrhage\n(C) Lung infection\n(D) Bone fracture\nAnswer with the letter of the correct option."}
+    ]},
+    {"role": "assistant", "content": "A"}
+  ]
+}
+```
+
+Images must be RGB format and audio must be a 16 kHz mono waveform. Train on the assistant's answer only: mask every token up to and including the assistant header with `-100`.
+
+**Example**: [simwit/omni-med-vqa-mini](https://huggingface.co/datasets/simwit/omni-med-vqa-mini)
+
+</Tab>
+</Tabs>
+
+## Preference Datasets (DPO)
+
+<Tabs>
+<Tab title="Text">
+
+Chosen and rejected completions for the same prompt. Use the **explicit** format which separates the prompt from each answer:
+
+```json
+{
+  "prompt": [{"role": "user", "content": "What is 2+2?"}],
+  "chosen": [{"role": "assistant", "content": "2+2 equals 4."}],
+  "rejected": [{"role": "assistant", "content": "2+2 equals 5."}]
+}
+```
+
+**Example**: [mlabonne/orpo-dpo-mix-40k](https://huggingface.co/datasets/mlabonne/orpo-dpo-mix-40k)
+
+Preference datasets also exist in an **implicit** format where the prompt is embedded in both chosen and rejected. The explicit format is recommended—convert implicit datasets before training. The `DPOTrainer` will automatically convert implicit to explicit if needed.
+
+</Tab>
+<Tab title="Vision">
+
+For vision-language models, add an `image` column with the image path to the explicit format:
+
+```json
+{
+  "image": "images/chart.png",
+  "prompt": [
+    {"role": "user", "content": [{"type": "text", "text": "Which trend is most important?"}]}
+  ],
+  "chosen": [{"role": "assistant", "content": "Revenue grows fastest in Q4."}],
+  "rejected": [{"role": "assistant", "content": "The chart is inconclusive."}]
+}
+```
+
+Use an `images` list instead of `image` for rows with several images. This is the `vlm_dpo` format of [Liquid Finetune](/lfm/fine-tuning/liquid-finetune).
+
+</Tab>
+</Tabs>
+
+## Prompt-Only Datasets (GRPO)
+
+<Tabs>
+<Tab title="Text">
+
+For reinforcement learning methods like GRPO, only prompts are provided. Completions are generated during training and evaluated by reward functions:
+
+```json
+{
+  "prompt": [
+    {"role": "system", "content": "Solve the math problem step by step."},
+    {"role": "user", "content": "What is 15 * 23?"}
+  ]
+}
+```
+
+**Example**: [AI-MO/NuminaMath-TIR](https://huggingface.co/datasets/AI-MO/NuminaMath-TIR/viewer/default/train)
+
+</Tab>
+<Tab title="Vision">
+
+For GRPO on vision-language models, each row holds an image and a prompt. Keep the reference answer in its own column: the `GRPOTrainer` passes extra columns to your reward functions as keyword arguments.
+
+```json
+{
+  "image": "<PIL.Image in RGB>",
+  "prompt": [
+    {"role": "user", "content": "Transcribe the formula in the picture into LaTeX. Answer with the LaTeX only, in a single $$ ... $$ block."}
+  ],
+  "latex": "\\frac { 1 } { 2 } m v ^ { 2 }"
+}
+```
+
+The `GRPOTrainer` places the image from the `image` column in front of the prompt text, so the prompt holds only the text message.
+
+**Example**: [unsloth/LaTeX_OCR](https://huggingface.co/datasets/unsloth/LaTeX_OCR)
+
+</Tab>
+</Tabs>
+
+## Retrieval Datasets (Embeddings)
+
+Embedding and ColBERT models train on a query with a relevant and an irrelevant document:
+
+```json
+{
+  "query": "search text",
+  "positive": "relevant document",
+  "negative": "irrelevant document"
+}
+```
+
+`negative` is optional. This is the `embedding` and `colbert` format of [Liquid Finetune](/lfm/fine-tuning/liquid-finetune).
+
+export const TrainingRowViewer = () => {
+  const [showTrained, setShowTrained] = useState(false);
+  const kinds = {
+    special: { label: "Structure", color: "rgba(100,116,139,.22)", border: "rgba(100,116,139,.55)" },
+    role: { label: "Role", color: "rgba(124,58,237,.16)", border: "rgba(124,58,237,.55)" },
+    think: { label: "Reasoning", color: "rgba(217,119,6,.16)", border: "rgba(217,119,6,.55)" },
+    tool: { label: "Tool", color: "rgba(5,150,105,.16)", border: "rgba(5,150,105,.55)" },
+    text: { label: "Your content", color: "rgba(127,127,127,.08)", border: "rgba(127,127,127,.3)" },
+  };
+  // Each line is a list of [token, kind, trained]
+  const lines = [
+    [["<|startoftext|>", "special"], ["<|im_start|>", "special"], ["system", "role"]],
+    [["You are an inventory assistant.", "text"]],
+    [["<tools>", "tool"]],
+    [['{"name": "get_stock", "description": "Look up units in stock", "parameters": {...}}', "text"]],
+    [["</tools>", "tool"], ["<|im_end|>", "special"]],
+    [["<|im_start|>", "special"], ["user", "role"]],
+    [["List open orders.", "text"], ["<|im_end|>", "special"]],
+    [["<|im_start|>", "special"], ["assistant", "role"]],
+    [["<think>", "think", 1], ["</think>", "think", 1], ["There are 3 open orders.", "text", 1], ["<|im_end|>", "special", 1]],
+    [["<|im_start|>", "special"], ["user", "role"]],
+    [["How many units of SKU-9 are left?", "text"], ["<|im_end|>", "special"]],
+    [["<|im_start|>", "special"], ["assistant", "role"]],
+    [["<think>", "think", 1], ["I should check stock.", "think", 1], ["</think>", "think", 1], ["<tool_call>", "tool", 1]],
+    [["<function=get_stock>", "tool", 1], ["<parameter=sku>", "tool", 1], ["SKU-9", "text", 1], ["</parameter>", "tool", 1], ["</function>", "tool", 1]],
+    [["</tool_call>", "tool", 1], ["<|im_end|>", "special", 1]],
+    [["<|im_start|>", "special"], ["tool", "role"]],
+    [["<tool_response>", "tool"], ['{"units": 142}', "text"], ["</tool_response>", "tool"], ["<|im_end|>", "special"]],
+    [["<|im_start|>", "special"], ["assistant", "role"]],
+    [["<think>", "think", 1], ["The tool says 142.", "think", 1], ["</think>", "think", 1], ["There are 142 units left.", "text", 1], ["<|im_end|>", "special", 1]],
+  ];
+  const chip = (token, kind, trained) => {
+    const k = kinds[kind];
+    const faded = showTrained && !trained;
+    return {
+      display: "inline-block",
+      padding: "2px 6px",
+      borderRadius: 4,
+      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+      fontSize: 12.5,
+      lineHeight: 1.5,
+      background: k.color,
+      border: `1px solid ${k.border}`,
+      opacity: faded ? 0.28 : 1,
+      outline: showTrained && trained ? "2px solid rgba(22,163,74,.75)" : "none",
+      outlineOffset: 1,
+      wordBreak: "break-word",
+      maxWidth: "100%",
+    };
+  };
+  return (
+    <div className="not-prose" style={{ border: "1px solid rgba(127,127,127,.25)", borderRadius: 12, padding: 16, display: "grid", gap: 12 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {Object.entries(kinds).map(([key, k]) => (
+            <span key={key} style={{ fontSize: 12, padding: "2px 8px", borderRadius: 999, background: k.color, border: `1px solid ${k.border}` }}>{k.label}</span>
+          ))}
+        </div>
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
+          <input type="checkbox" checked={showTrained} onChange={(e) => setShowTrained(e.target.checked)} />
+          Show trained tokens
+        </label>
+      </div>
+      <div style={{ display: "grid", gap: 4, overflowX: "auto" }}>
+        {lines.map((line, i) => (
+          <div key={i} style={{ display: "flex", flexWrap: "wrap", gap: 4, minWidth: 0 }}>
+            {line.map(([token, kind, trained], j) => (
+              <span key={j} style={chip(token, kind, trained)}>{token}</span>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div style={{ fontSize: 12.5, opacity: 0.75 }}>
+        {showTrained
+          ? "Outlined tokens count toward the loss. Faded tokens are context only."
+          : "One row from a tool-calling dataset, rendered with the LFM3 chat template. Line breaks are shown as new rows."}
+      </div>
+    </div>
+  );
+};
