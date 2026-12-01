@@ -355,6 +355,14 @@
                 "expanded": false
               },
               {
+                "group": "Hosted",
+                "icon": {"name": "cloud", "style": "light"},
+                "pages": [
+                  "examples/hosted/video-blur"
+                ],
+                "expanded": false
+              },
+              {
                 "group": "Android",
                 "icon": {"name": "robot", "style": "light"},
                 "pages": [
