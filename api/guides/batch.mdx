@@ -11,7 +11,7 @@ The Batch API runs a file of requests asynchronously, for work that doesn't need
 
 <Steps>
   <Step title="Prepare the input file" titleSize="h2">
-    Each line of the file is one request, with a `custom_id` you choose to match results to requests, the `method`, the endpoint `url`, and the request `body`. Every line must target the same endpoint and the same model. Supported endpoints are `/v1/chat/completions` and `/v1/embeddings`; legacy `/v1/completions` is not supported. Embedding models are available on request, so use chat completions unless your organization has embedding access.
+    Each line of the file is one request, with a `custom_id` you choose to match results to requests, the `method`, the endpoint `url`, and the request `body`. Every line must target the same endpoint and the same model. Supported endpoints are `/v1/chat/completions` and `/v1/embeddings`.
 
     ```json batch_input.jsonl
     {"custom_id": "request-1", "method": "POST", "url": "/v1/chat/completions", "body": {"model": "lfm3-1.7b", "messages": [{"role": "user", "content": "Describe a red ceramic mug in one sentence."}], "temperature": 0.1, "top_k": 50, "repetition_penalty": 1.1}}

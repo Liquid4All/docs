@@ -1,9 +1,9 @@
 ---
 title: "Decisions"
-description: "Classify, route, score, and extract from text, images, and audio with calibrated probabilities from Liquid decision models, all in a single request."
+description: "Make structured decisions with the Liquid API"
 ---
 
-Decision models answer typed questions about a state with calibrated probabilities instead of generated text. One request can ask several questions, and the model answers them all in a single forward pass with no generated tokens. Use them for classification, routing, scoring, yes/no gates, and reading values, passages, and objects from documents and pictures.
+Decision models classify, route, score, and extract from text, images, and audio without generating tokens. One request can ask several questions about the same state.
 
 The endpoint, [`POST /decisions/v1/systemone`](/api/reference/decision-models/make-decisions), implements [TypeSafe's System One API](https://docs.typesafe.ai/api), so the official TypeSafe SDKs work with the base URL `https://api.liquid.ai/decisions`.
 
@@ -87,40 +87,35 @@ curl https://api.liquid.ai/decisions/v1/systemone \
 | ---- | ------- | ---------- |
 | Noul | One probability that the answer is yes. | Yes/no gates, moderation, flags. |
 | Choice | The most likely option, its confidence, and the full distribution over options. | Classification and routing. |
-| Score | The most likely level, its confidence, and the full distribution over ordered levels. | Rating and prioritization. |
+| Score | A probability-weighted score, confidence, and a distribution over ordered levels. | Rating and prioritization. |
 | Choice with `multiple` | Every option that applies, each with its own probability. | Tagging and multi-label classification. |
 | Text, Number, Date | A value read from the state, with the characters it came from, or "not found". | Extraction from documents, forms, and messages. |
 | Number with `range` | An estimate with a likely range. | Counts and quantities. |
 | Spans | Every passage of a kind in the state, with its position. | Redaction and highlighting. |
 | Box, Boxes | A box around one object in the image, or every instance with a count. | Grounding and counting in pictures. |
+| Choice with `order` | Options ranked from most to least likely. | Recommendations and fallbacks. |
+| Number, Date with `parts` | A value read digit by digit from an image or audio. | Amounts on receipts, numbers said in calls. |
+| Time, Times | Where something is said in an audio clip. | Finding moments in calls. |
 
-Use the TypeSafe SDKs for Noul, Choice, and Score questions. They can't read the other answer types yet, so send typed questions, images, and audio over HTTP: see [Typed Answers](/lfm/models/d1#typed-answers).
+The last three require `d1.3-ultra` ([examples](/lfm/models/d1#d1-3-ultra-features)).
+
+The TypeSafe SDKs support Noul, Score, and Choice without `multiple` or `order`. Use HTTP for other question types and for images or audio; see [Typed Answers](/lfm/models/d1#typed-answers).
 
 ## Models
 
 | Model | Input | Use it for |
 | ----- | ----- | ---------- |
-| `d1.3-ultra` | Text, images, audio | Latest ultra release, including ranked choices, digit-by-digit reads, and audio timestamps. |
-| `d1.2-ultra` | Text, images, audio | Previous ultra release, still available. |
+| `d1.3-ultra` | Text, images, audio | Harder decisions. |
+| `d1.2-ultra` | Text, images, audio | Previous ultra model. |
 | `d1.2` | Text, images, audio | The default decision model. |
 
-All three are billed on input tokens only, and output is free. A request is billed its state, images, and audio once, and each question adds its own tokens (its instructions, options, and answer slots). Requests may be up to 4.5 MB and 128 questions, and validation errors return `422`. `d1.1`, `d1-ultra`, and `d1` are [deprecated](/lfm/help/deprecations#deprecated-api-models); `d1.2-ultra` is not.
-
-### d1.3-ultra features
-
-Use `model: "d1.3-ultra"` over HTTP for these additional capabilities:
-
-- **Ranked choices:** `"order": true` on a single-answer `choice` adds an `order` array, optionally limited by `top`.
-- **Digit-by-digit reads:** `"parts": true` on `number` or `date` reads a value from an image or audio without needing a matching span in the text state.
-- **Audio timestamps:** `time` locates one passage and `times` locates several, in seconds within the request's one audio clip.
-
-See [d1.3-ultra Features](/lfm/models/d1#d1-3-ultra-features) for complete requests and response fields. These features are not supported by `d1.2` or `d1.2-ultra`, or by the TypeSafe SDK examples above.
+Requests allow up to 4.5 MB and 128 questions; validation errors return `422`. See [pricing](/lfm/models/d1#pricing) for input-token billing and [deprecations](/lfm/help/deprecations#deprecated-api-models) for older models.
 
 ## Learn more
 
 <CardGroup cols={2}>
 
-<Card title="d1" icon="scale-balanced" iconType="light" href="/lfm/models/d1">
+<Card title="Hosted d1 Models" icon="scale-balanced" iconType="light" href="/lfm/models/d1">
   Every question type in depth, typed answers, image and audio inputs, and pricing.
 </Card>
 
