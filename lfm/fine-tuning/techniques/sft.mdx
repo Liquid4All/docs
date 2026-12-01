@@ -85,8 +85,7 @@ print(f"Precision: {dtype}")
 ```
 
 <Note>
-  **Hardware**: the code runs on a single GPU. GPUs without bfloat16 support, like the T4, train in float16. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
-  {/* TODO: add the peak GPU memory printed by the training cell once the notebook has run. */}
+  **Hardware**: the code runs on a single GPU. GPUs without bfloat16 support, like the T4, train in float16. On a free Colab T4, training peaks at 9.4 GB of GPU memory and takes about 3 hours, and the whole guide about 3.5 hours. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
 </Note>
 
 ### Step 1: Load the model
@@ -412,7 +411,16 @@ Every 10 steps (`logging_steps=10`), the trainer logs the training `loss`, the `
 
 Run the same evaluation on the fine-tuned model.
 
-{/* TODO: add a before/after results table (valid JSON, field accuracy, exact match on seen and unseen document types) once the notebook has run. */}
+In the run reported on this page, on a T4, training brought the field accuracy from below 30% to above 96%, on document types seen in training and on unseen ones alike:
+
+| Document types | Metric | Before training | After training |
+|---|---|---|---|
+| Seen | Valid JSON | 71.0% | 100.0% |
+| Seen | Field accuracy | 29.3% | 97.5% |
+| Seen | Exact match | 1.0% | 81.0% |
+| Unseen | Valid JSON | 71.0% | 100.0% |
+| Unseen | Field accuracy | 20.2% | 96.4% |
+| Unseen | Exact match | 0.0% | 72.5% |
 
 ```python
 finetuned = {
@@ -498,7 +506,7 @@ for example in dataset["showcase"]:
 And the summary over all the evaluation documents:
 
 ```python
-print(f"{'':<34}{'original':>10}{'fine-tuned':>12}")
+print(f"{'':<38}{'original':>10}{'fine-tuned':>12}")
 for split, name in [
     ("test", "seen document types"),
     ("test_unseen", "unseen document types"),
@@ -507,7 +515,7 @@ for split, name in [
         label = f"{name}, {metric}"
         before = baseline[split][metric]
         after = finetuned[split][metric]
-        print(f"{label:<34}{before:>10.1%}{after:>12.1%}")
+        print(f"{label:<38}{before:>10.1%}{after:>12.1%}")
 ```
 
 ### Step 6: Save and merge the model
