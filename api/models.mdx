@@ -3,7 +3,7 @@ title: "Models"
 description: "Find the right Liquid model for your task. Compare the text, vision, audio, and decision models available through the Liquid API."
 ---
 
-Pass a model's exact ID as `model` in your request. Your organization's models, with their rate limits and prices, are listed on the [Models](https://console.liquid.ai/dashboard/models) page of Liquid Console. [`GET /openai/v1/models`](/api/reference/models/list-models) lists generation models; [`GET /decisions/v1/models`](/api/reference/decision-models/list-decision-models) lists decision models.
+Pass the exact model ID as `model`. Find availability, rate limits, and prices in [Liquid Console](https://console.liquid.ai/dashboard/models), or list [generation models](/api/reference/models/list-models) and [decision models](/api/reference/decision-models/list-decision-models) through the API.
 
 ## Generation models
 
@@ -25,9 +25,9 @@ Call these through the [decisions endpoint](/api/guides/decisions). They answer 
 
 | Model | Input | Context window | Best for |
 | ----- | ----- | -------------- | -------- |
-| `d1.3-ultra` | Text, images, audio | 65,536 | The most capable decision model, for harder decisions. Adds [three question types](/lfm/models/d1#d1-3-ultra-features). |
+| `d1.3-ultra` | Text, images, audio | 65,536 | Most capable; supports [additional question types](/lfm/models/d1#d1-3-ultra-features). |
 | `d1.2-ultra` | Text, images, audio | 65,536 | The previous ultra model. |
-| `d1.2` | Text, images, audio | 65,536 | The default decision model: faster than the ultra models, at less than half the price. |
+| `d1.2` | Text, images, audio | 65,536 | Default for faster, lower-cost decisions. |
 
 `d1.1`, `d1-ultra`, and `d1` are deprecated but still served. Use `d1.2` or `d1.3-ultra` instead. See [Deprecations](/lfm/help/deprecations#deprecated-api-models).
 

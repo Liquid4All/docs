@@ -3,13 +3,9 @@ title: "Decision Model Guide"
 description: "Replace LLM classification, routing, and scoring calls with decision models for faster, cheaper, and more consistent structured decisions."
 ---
 
-If you use an LLM to classify text, route requests, score content, or make yes/no decisions, you are paying for text generation to get a structured answer. Decision models return typed decisions directly without generating tokens, parsing JSON, or validating schemas.
-
-This guide shows when and how to migrate these calls from LLMs to the [d1 decision model](/lfm/models/decision-models).
-
 ## When to Migrate
 
-Migrate when the LLM's output is a **bounded decision**, meaning the set of possible answers is known before the call.
+Use [d1 decision models](/lfm/models/decision-models) for **bounded decisions**: the possible answers are constrained before the call.
 
 | Task | LLM pattern | Primitive |
 |---|---|---|
@@ -24,14 +20,7 @@ Migrate when the LLM's output is a **bounded decision**, meaning the set of poss
 | Redaction | Prompt that lists the personal data in a text | [Spans](/lfm/models/d1#find-every-passage) |
 | Grounding and counting | Vision LLM that returns coordinates or a count | [Box, Boxes](/lfm/models/d1#locate-objects) or [Number with `range`](/lfm/models/d1#estimate-a-number) |
 
-Keep your LLM when the task requires **generating new content**:
-
-- **Text generation**: drafting emails, summaries, reports, code
-- **Open-ended Q&A**: answering user questions in natural language
-- **Multi-turn conversation**: chatbots and copilots
-- **Complex reasoning**: multi-step logic, math, planning
-
-If the answer is one of N known options, or a value already written in the input, use a decision model. If the answer is a new string the model must compose, use an LLM. The extraction and grounding questions need [d1.3-ultra, d1.2, or d1.2-ultra](/lfm/models/d1#typed-answers).
+Keep an LLM for free-form writing, conversation, or open-ended reasoning. Extraction and grounding require [d1.3-ultra, d1.2, or d1.2-ultra](/lfm/models/d1#typed-answers).
 
 | | LLM | Decision model (d1) |
 |---|---|---|
@@ -44,13 +33,7 @@ If the answer is one of N known options, or a value already written in the input
 
 ## Setup
 
-Install the relevant SDK and configure your client. The LLM examples use the OpenAI SDK, which works with any OpenAI-compatible endpoint. The decision model examples use the [TypeSafe SDK](https://pypi.org/project/typesafe-sdk/) to call the [d1 decision model](/lfm/models/decision-models) through the Liquid AI API.  To get an API key, see [d1: Setup](/lfm/models/d1#setup).
-
-For larger migrations, use the [Liquid d1 agent skill](https://github.com/Liquid4All/liquid-d1-skills) to help your coding agent audit the codebase. Follow [Agent Skills](/lfm/models/d1#agent-skills) for installation instructions, then start a new agent session and try:
-
-```text
-Use the Liquid d1 skill to inspect this project for generated-text calls that are really bounded decisions. Recommend d1 replacements for classification, routing, scoring, reranking, and yes/no gates.
-```
+The examples use OpenAI for LLM calls and TypeSafe for d1 calls. Get a Liquid API key through [d1: Setup](/lfm/models/d1#setup). To find candidate calls in an existing codebase, use the [Liquid d1 agent skill](/lfm/models/d1#agent-skills).
 
 <Tabs>
   <Tab title="LLM">
