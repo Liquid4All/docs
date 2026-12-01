@@ -138,6 +138,7 @@ active:
   - /examples/customize-models/home-assistant
   - /examples/customize-models/satellite-vlm
   - /examples/customize-models/wildfire-prevention
+  - /examples/hosted/video-blur
   - /examples/index
   - /examples/laptop-examples/audio-car-cockpit
   - /examples/laptop-examples/audio-to-text-in-real-time
