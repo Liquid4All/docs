@@ -178,7 +178,15 @@ Fine-tuning is rarely one run. Watch validation loss on a held-out split during 
 
 Keep the LoRA adapter separate when serving with Transformers and PEFT (or switching between multiple adapters on one base model). For runtimes that expect a single set of weights, such as GGUF, MLX, or ONNX, merge the adapter into the **16-bit** base model (even if you trained with QLoRA, since merging into 4-bit weights loses precision) and save the tokenizer or processor alongside it so the chat template is preserved.
 
-See [Deploy LFMs](/deployment/overview) for all deployment options.
+The guides show how to save and merge their adapters. Start from that merged Hugging Face folder and choose a runtime that supports your model:
+
+- **Transformers:** Load the merged folder with the same model class and processor used in the guide. You can also load the base model and adapter separately with PEFT. For decision models, use the decision API shown in the [decision SFT guide](/lfm/fine-tuning/model-type/decision-sft).
+- **GGUF:** For a supported text model, follow [Converting custom models](/deployment/on-device/llama-cpp#converting-custom-models) to convert the merged folder for llama.cpp. [Unsloth](/lfm/fine-tuning/unsloth#export) and [Liquid Finetune](/lfm/fine-tuning/liquid-finetune#export) also offer GGUF export. Vision, audio, and omni models need matching multimodal components; see the [llama.cpp guide](/deployment/on-device/llama-cpp) and the cookbook's [voice assistant example](https://github.com/Liquid4All/cookbook/tree/main/examples/voice-assistant) for a fine-tuned speech model.
+- **MLX:** On Apple Silicon, use MLX-VLM for LFM3 and supported decision models, or MLX-LM for supported older text models. Use `mlx_vlm.convert --help` and the [MLX-VLM documentation](https://github.com/Blaizzy/mlx-vlm) or [MLX-LM conversion instructions](https://github.com/ml-explore/mlx-lm#command-line); see the [MLX deployment guide](/deployment/on-device/mlx) for model-specific inference.
+- **ONNX:** Check the [LiquidONNX support table and export recipes](https://github.com/Liquid4All/onnx-export#1-supported-models) for your model family, then follow the [ONNX deployment guide](/deployment/on-device/onnx). Exported multimodal models can require additional encoders and data files.
+- **GPU serving:** For supported generative models, see [vLLM](/deployment/gpu-inference/vllm) and [SGLang](/deployment/gpu-inference/sglang).
+
+Converter and runtime support varies by model and modality. Check the linked instructions for your exact model, keep the required processor and multimodal components with the export, and evaluate the converted model on your held-out examples before deploying it. See [Deploy LFMs](/deployment/overview) for all deployment options.
 
 ## Guides and notebooks
 
