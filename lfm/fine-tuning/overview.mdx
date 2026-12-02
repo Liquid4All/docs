@@ -14,7 +14,13 @@ Fine-tuning updates a model's weights on examples of your task so it follows you
     <span className="ft-flow-label">Step 1: Choose a starting model</span>
     <div className="ft-flow-node ft-flow-model">
       <span className="ft-flow-title">Base or post-trained model</span>
-      <span className="ft-flow-sub ft-flow-example">LiquidAI/LFM3-1.7B-Base or LiquidAI/LFM3-1.7B</span>
+      <span className="ft-flow-sub ft-flow-example ft-model-cycle">
+        <span>LiquidAI/LFM3-1.7B</span>
+        <span>LiquidAI/LFM3-1.7B-Base</span>
+        <span>LiquidAI/LFM3-VL-2B</span>
+        <span>LiquidAI/LFM3-Audio-2B</span>
+        <span>LiquidAI/LFM3-Omni-2B</span>
+      </span>
     </div>
   </div>
   <div className="ft-flow-arrow"></div>
@@ -42,7 +48,6 @@ Fine-tuning updates a model's weights on examples of your task so it follows you
       <span className="ft-flow-label">Stage 1: Learn the domain</span>
       <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/cpt">
         <span className="ft-flow-title">Continued pre-training (CPT)</span>
-        <span className="ft-flow-sub">For a new domain or language</span>
       </a>
     </div>
     <div className="ft-flow-arrow"></div>
@@ -50,7 +55,6 @@ Fine-tuning updates a model's weights on examples of your task so it follows you
       <span className="ft-flow-label">Stage 2: Learn the task</span>
       <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/sft">
         <span className="ft-flow-title">Supervised fine-tuning (SFT)</span>
-        <span className="ft-flow-sub">To teach a task and output format from examples</span>
       </a>
     </div>
     <div className="ft-flow-arrow"></div>
@@ -59,15 +63,12 @@ Fine-tuning updates a model's weights on examples of your task so it follows you
       <div className="ft-flow-trio">
         <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/preference-tuning">
           <span className="ft-flow-title">Preference optimization</span>
-          <span className="ft-flow-sub">To shape style and tone</span>
         </a>
         <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/verifiable-rewards">
           <span className="ft-flow-title">Reinforcement learning</span>
-          <span className="ft-flow-sub">When answers can be checked automatically</span>
         </a>
         <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/antidoom">
           <span className="ft-flow-title">Antidoom</span>
-          <span className="ft-flow-sub">To stop a reasoning model from looping</span>
         </a>
       </div>
     </div>

@@ -1595,7 +1595,7 @@ body:has(.colab-link-header) .colab-link:not(.colab-link-header) {
    Connectors are grey lines with open chevron heads */
 .ft-pipeline {
   --ft-line: 1.5px;
-  --ft-step-height: 76px;
+  --ft-step-height: 52px;
   font-family: Inter, -apple-system, system-ui, sans-serif !important;
   display: flex;
   flex-direction: column;
@@ -1613,6 +1613,12 @@ body:has(.colab-link-header) .colab-link:not(.colab-link-header) {
   background-image: none !important;
   padding-bottom: 0 !important;
   text-decoration: none !important;
+}
+
+/* Restore the bottom padding the rule above removes from linked boxes, so their
+   text sits in the vertical center */
+.ft-pipeline a.ft-flow-node {
+  padding-bottom: 10px !important;
 }
 
 /* Boxes */
@@ -1663,6 +1669,40 @@ a.ft-flow-node:hover {
 /* Example model IDs under the start model */
 .ft-pipeline .ft-flow-example {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+}
+
+/* The start model box cycles through example model IDs: every ID sits in the same
+   grid cell and fades in for its fifth of the loop. Without motion, only the first shows */
+.ft-model-cycle {
+  display: grid !important;
+  justify-items: center;
+}
+
+.ft-model-cycle > span {
+  grid-area: 1 / 1;
+  opacity: 0;
+  animation: ft-model-cycle 12.5s infinite;
+}
+
+.ft-model-cycle > span:nth-child(2) { animation-delay: 2.5s; }
+.ft-model-cycle > span:nth-child(3) { animation-delay: 5s; }
+.ft-model-cycle > span:nth-child(4) { animation-delay: 7.5s; }
+.ft-model-cycle > span:nth-child(5) { animation-delay: 10s; }
+
+@keyframes ft-model-cycle {
+  0% { opacity: 0; transform: translateY(4px); }
+  3%, 17% { opacity: 1; transform: translateY(0); }
+  20%, 100% { opacity: 0; transform: translateY(-4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ft-model-cycle > span {
+    animation: none;
+  }
+
+  .ft-model-cycle > span:first-child {
+    opacity: 1;
+  }
 }
 
 /* All technique boxes share one size: the width of a box in the two-column pair
@@ -1749,7 +1789,7 @@ a.ft-flow-node:hover {
 
 @media (max-width: 559px) {
   .ft-pipeline {
-    --ft-step-height: 112px;
+    --ft-step-height: 52px;
   }
 
   .ft-flow-step {
