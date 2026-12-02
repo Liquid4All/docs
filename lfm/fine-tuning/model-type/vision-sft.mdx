@@ -54,6 +54,22 @@ dtype = torch.bfloat16 if use_bf16 else torch.float16
 print(f"Precision: {dtype}")
 ```
 
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+W1202 13:23:54.187000 7 site-packages/torch/utils/_pytree.py:630] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+W1202 13:23:54.235000 7 site-packages/torch/utils/_pytree.py:630] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+PyTorch version: 2.14.1+cu130
+Transformers version: 5.24.1
+TRL version: 1.16.0
+PEFT version: 0.21.2
+Precision: torch.bfloat16
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
 ### Step 1: Load the vision model and processor
 
 Load the model and its processor. Set `padding_side="left"` so batched generation continues each prompt right where it ends.
@@ -83,6 +99,48 @@ processor = AutoProcessor.from_pretrained(
 print(f"Parameters: {model.num_parameters():,}")
 ```
 
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+config.json:   0%|          | 0.00/2.90k [00:00<?, ?B/s]
+model.safetensors: reconstructing file:   0%|          |  0.00B / 3.84GB            
+model.safetensors: downloading bytes:           |  0.00B            
+Loading weights:   0%|          | 0/424 [00:00<?, ?it/s]
+generation_config.json:   0%|          | 0.00/355 [00:00<?, ?B/s]
+processor_config.json:   0%|          | 0.00/1.53k [00:00<?, ?B/s]
+chat_template.jinja:   0%|          | 0.00/12.1k [00:00<?, ?B/s]
+processing_lfm3_vl.py:   0%|          | 0.00/12.2k [00:00<?, ?B/s]
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- processing_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+image_processing_lfm3_vl.py:   0%|          | 0.00/12.0k [00:00<?, ?B/s]
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- image_processing_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+configuration_lfm3_vl.py:   0%|          | 0.00/9.14k [00:00<?, ?B/s]
+configuration_lfm3.py:   0%|          | 0.00/6.11k [00:00<?, ?B/s]
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- configuration_lfm3.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- configuration_lfm3_vl.py
+- configuration_lfm3.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+tokenizer_config.json:   0%|          | 0.00/1.76k [00:00<?, ?B/s]
+tokenizer.json: reconstructing file:   0%|          |  0.00B / 17.9MB            
+tokenizer.json: downloading bytes:           |  0.00B            
+video_processing_lfm3_vl.py:   0%|          | 0.00/17.2k [00:00<?, ?B/s]
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- video_processing_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+Parameters: 1,918,181,888
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
 ### Step 2: Prepare and format the image dataset for SFT
 
 Load the [naver-clova-ix/cord-v2](https://huggingface.co/datasets/naver-clova-ix/cord-v2) dataset, with 800 training photos of receipts from shops and restaurants in Indonesia. Each photo comes with the printed text of each line and its meaning (item name, count, price, total, ...). The dataset has three splits: `train` (800), `validation` (100) and `test` (100). This guide trains on `train` and evaluates on `test`.
@@ -97,6 +155,42 @@ dataset = load_dataset(dataset_id)
 print(dataset)
 ```
 
+{/* OUTPUT:start */}
+```text Output
+README.md:   0%|          | 0.00/27.0 [00:00<?, ?B/s]
+dataset_infos.json:   0%|          | 0.00/1.05k [00:00<?, ?B/s]
+data/train-00000-of-00004-b4aaeceff1d90e(…): reconstructing file:   0%|          |  0.00B /  490MB            
+data/train-00000-of-00004-b4aaeceff1d90e(…): downloading bytes:           |  0.00B            
+data/train-00001-of-00004-7dbbe248962764(…): reconstructing file:   0%|          |  0.00B /  441MB            
+data/train-00001-of-00004-7dbbe248962764(…): downloading bytes:           |  0.00B            
+data/train-00002-of-00004-688fe1305a55e5(…): reconstructing file:   0%|          |  0.00B /  444MB            
+data/train-00002-of-00004-688fe1305a55e5(…): downloading bytes:           |  0.00B            
+data/train-00003-of-00004-2d0cd200555ed7(…): reconstructing file:   0%|          |  0.00B /  456MB            
+data/train-00003-of-00004-2d0cd200555ed7(…): downloading bytes:           |  0.00B            
+data/validation-00000-of-00001-cc3c5779f(…): reconstructing file:   0%|          |  0.00B /  242MB            
+data/validation-00000-of-00001-cc3c5779f(…): downloading bytes:           |  0.00B            
+data/test-00000-of-00001-9c204eb3f4e1179(…): reconstructing file:   0%|          |  0.00B /  234MB            
+data/test-00000-of-00001-9c204eb3f4e1179(…): downloading bytes:           |  0.00B            
+Generating train split:   0%|          | 0/800 [00:00<?, ? examples/s]
+Generating validation split:   0%|          | 0/100 [00:00<?, ? examples/s]
+Generating test split:   0%|          | 0/100 [00:00<?, ? examples/s]
+DatasetDict({
+    train: Dataset({
+        features: ['image', 'ground_truth'],
+        num_rows: 800
+    })
+    validation: Dataset({
+        features: ['image', 'ground_truth'],
+        num_rows: 100
+    })
+    test: Dataset({
+        features: ['image', 'ground_truth'],
+        num_rows: 100
+    })
+})
+```
+{/* OUTPUT:end */}
+
 Look at one training example:
 
 ```python
@@ -105,6 +199,65 @@ print(f"\nPicture: {example['image'].size[0]}×{example['image'].size[1]} pixels
 print(f"\nLabels:\n{json.dumps(json.loads(example['ground_truth'])['gt_parse'], indent=2, ensure_ascii=False)[:800]}")
 example["image"].resize((example["image"].width * 500 // example["image"].height, 500))
 ```
+
+{/* OUTPUT:start */}
+```text Output
+
+Picture: 864×1296 pixels
+
+Labels:
+{
+  "menu": [
+    {
+      "nm": "SPGTHY BOLOGNASE",
+      "cnt": "1",
+      "price": "58,000"
+    },
+    {
+      "nm": "PEPPER AUS",
+      "cnt": "1",
+      "price": "165,000",
+      "sub": {
+        "nm": "WELL DONE"
+      }
+    },
+    {
+      "nm": "WAGYU RIBEYE",
+      "cnt": "1",
+      "price": "195,000",
+      "sub": {
+        "nm": "MEDIUM WELL"
+      }
+    },
+    {
+      "nm": "ICED LEMON TEA",
+      "cnt": "1",
+      "price": "22,000"
+    },
+    {
+      "nm": "FUSION TEA LYCHE",
+      "cnt": "1",
+      "price": "28,000"
+    },
+    {
+      "nm": "NUTTELA BROWNIES",
+      "cnt": "1",
+      "price": "35,000"
+    }
+  ],
+  "sub_total": {
+    "subtotal_price": "503,000",
+    "service_price": "25,150",
+    "tax_price": "52,815"
+  },
+  "total": {
+    "total_price": "580,965"
+  }
+}
+```
+
+<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-1.png" alt="Output" />
+{/* OUTPUT:end */}
 
 **Define the schema.** The code turns CORD's labels into a fixed schema: the purchased items in printed order, then the totals and the payment. Every value is copied exactly as printed (`"24,000"`, `"2 x"`), and a field that is not on the receipt is `null`. Item modifiers printed under an item (a size, a topping, the sugar level) are left out. A few receipts have two values for one field (for example two cash payments). They don't fit the schema, so the code drops them.
 
@@ -135,6 +288,53 @@ def to_schema(labels):
 print(json.dumps(to_schema(json.loads(example["ground_truth"])["gt_parse"]), indent=2, ensure_ascii=False))
 ```
 
+{/* OUTPUT:start */}
+```text Output
+{
+  "items": [
+    {
+      "name": "SPGTHY BOLOGNASE",
+      "quantity": "1",
+      "price": "58,000"
+    },
+    {
+      "name": "PEPPER AUS",
+      "quantity": "1",
+      "price": "165,000"
+    },
+    {
+      "name": "WAGYU RIBEYE",
+      "quantity": "1",
+      "price": "195,000"
+    },
+    {
+      "name": "ICED LEMON TEA",
+      "quantity": "1",
+      "price": "22,000"
+    },
+    {
+      "name": "FUSION TEA LYCHE",
+      "quantity": "1",
+      "price": "28,000"
+    },
+    {
+      "name": "NUTTELA BROWNIES",
+      "quantity": "1",
+      "price": "35,000"
+    }
+  ],
+  "subtotal": "503,000",
+  "discount": null,
+  "service": "25,150",
+  "tax": "52,815",
+  "total": "580,965",
+  "cash": null,
+  "change": null,
+  "card": null
+}
+```
+{/* OUTPUT:end */}
+
 **Write the reasoning.** The model thinks before it answers, and this guide keeps it that way. Asked about a receipt, the original model already starts its reasoning by reading the lines of the receipt. CORD gives the printed text of every line, so the code turns it into a short reasoning in the same spirit: the lines of the receipt, top to bottom. The model learns to read first, then fill the schema from what it read, and its reasoning stays short.
 
 ```python
@@ -155,6 +355,27 @@ def reasoning(ground_truth):
 
 print(reasoning(json.loads(example["ground_truth"])))
 ```
+
+{/* OUTPUT:start */}
+```text Output
+The receipt reads, line by line:
+1 SPGTHY BOLOGNASE 58,000
+1 PEPPER AUS 165,000
+WELL DONE
+1 WAGYU RIBEYE 195,000
+MEDIUM WELL
+1 ICED LEMON TEA 22,000
+1 FUSION TEA LYCHE 28,000
+1 NUTTELA BROWNIES 35,000
+SUBTOTAL 503,000
+52,815
+PB1
+SVC CHRG 25,150
+DUE 580,965
+
+Now I fill the schema from these lines.
+```
+{/* OUTPUT:end */}
 
 **Build the conversations.** The system prompt holds the schema and the extraction rules, and the user message holds the photo. In the training conversations, the assistant message holds the reasoning (in `reasoning_content`) and the JSON answer, on one line. The chat template writes the reasoning between `<think>` and `</think>`.
 
@@ -212,6 +433,21 @@ print(f"{len(train_dataset)} training receipts, {len(dataset['test'])} test rece
 print(json.dumps(train_dataset[1]["messages"][2], indent=2, ensure_ascii=False)[:1200])
 ```
 
+{/* OUTPUT:start */}
+```text Output
+Filter:   0%|          | 0/800 [00:00<?, ? examples/s]
+Filter:   0%|          | 0/100 [00:00<?, ? examples/s]
+Filter:   0%|          | 0/100 [00:00<?, ? examples/s]
+Map:   0%|          | 0/770 [00:00<?, ? examples/s]
+770 training receipts, 96 test receipts
+{
+  "role": "assistant",
+  "content": "{\"items\": [{\"name\": \"SPGTHY BOLOGNASE\", \"quantity\": \"1\", \"price\": \"58,000\"}, {\"name\": \"PEPPER AUS\", \"quantity\": \"1\", \"price\": \"165,000\"}, {\"name\": \"WAGYU RIBEYE\", \"quantity\": \"1\", \"price\": \"195,000\"}, {\"name\": \"ICED LEMON TEA\", \"quantity\": \"1\", \"price\": \"22,000\"}, {\"name\": \"FUSION TEA LYCHE\", \"quantity\": \"1\", \"price\": \"28,000\"}, {\"name\": \"NUTTELA BROWNIES\", \"quantity\": \"1\", \"price\": \"35,000\"}], \"subtotal\": \"503,000\", \"discount\": null, \"service\": \"25,150\", \"tax\": \"52,815\", \"total\": \"580,965\", \"cash\": null, \"change\": null, \"card\": null}",
+  "reasoning_content": "The receipt reads, line by line:\n1 SPGTHY BOLOGNASE 58,000\n1 PEPPER AUS 165,000\nWELL DONE\n1 WAGYU RIBEYE 195,000\nMEDIUM WELL\n1 ICED LEMON TEA 22,000\n1 FUSION TEA LYCHE 28,000\n1 NUTTELA BROWNIES 35,000\nSUBTOTAL 503,000\n52,815\nPB1\nSVC CHRG 25,150\nDUE 580,965\n\nNow I fill the schema from these lines."
+}
+```
+{/* OUTPUT:end */}
+
 ### Step 3: Evaluate the base model
 
 Before training, evaluate how well the model reads the receipts. Generate an extraction for each test receipt, with greedy decoding and the repetition penalty recommended in the model card, and compare it with the gold JSON:
@@ -266,7 +502,7 @@ def generate(model, images, max_new_tokens=4096):
     inputs = processor.apply_chat_template(
         [build_messages(image) for image in images], add_generation_prompt=True, tokenize=True,
         return_dict=True, return_tensors="pt", processor_kwargs={"padding": True},
-    ).to(model.device)
+    ).to(model.device, dtype=dtype)
     outputs = model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False, repetition_penalty=1.1)[:, inputs["input_ids"].shape[1]:]
     lengths = (outputs != processor.tokenizer.pad_token_id).sum(dim=1).tolist()
     return processor.batch_decode(outputs, skip_special_tokens=True), lengths
@@ -324,7 +560,7 @@ from trl import SFTConfig, SFTTrainer
 # Set the configuration for SFT
 sft_config = SFTConfig(
     output_dir="./vision-sft-model",
-    num_train_epochs=2,             # usually between 1 and 3 for SFT
+    num_train_epochs=1,             # usually between 1 and 3 for SFT
     per_device_train_batch_size=4,
     gradient_accumulation_steps=4,  # effective batch size of 16
     gradient_checkpointing=True,    # saves memory on the long image sequences
@@ -352,6 +588,17 @@ trainer = SFTTrainer(
 trainer.model.print_trainable_parameters()
 ```
 
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/training_args.py:1541: FutureWarning: `gradient_checkpointing` is deprecated and will be removed in v6. Use `activation_checkpointing` instead.
+  warnings.warn(f"`{old}` is deprecated and will be removed in v6. Use `{new}` instead.", FutureWarning)
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+[RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
+trainable params: 16,105,472 || all params: 1,934,287,360 || trainable%: 0.8326
+```
+{/* OUTPUT:end */}
+
 ### Step 5: Train the vision model with SFT
 
 Launch training:
@@ -360,11 +607,29 @@ Launch training:
 trainer.train()
 ```
 
+{/* OUTPUT:start */}
+```text Output
+[49/49 05:51, Epoch 1/1]
+Step  Training Loss
+10    0.340500
+20    0.068881
+30    0.055547
+40    0.058047
+TrainOutput(global_step=49, training_loss=0.11428217741907859, metrics={'train_runtime': 361.7447, 'train_samples_per_second': 2.129, 'train_steps_per_second': 0.135, 'total_flos': 1.543683956226048e+16, 'train_loss': 0.11428217741907859, 'entropy': 0.046945802133643265, 'mean_token_accuracy': 0.9885042887745481, 'num_tokens': 1190996.0, 'epoch': 1.0})
+```
+{/* OUTPUT:end */}
+
 Then check the peak GPU memory the training used:
 
 ```python
 print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Peak GPU memory: 15.3 GB
+```
+{/* OUTPUT:end */}
 
 ### Step 6: Evaluate the fine-tuned model
 
@@ -375,6 +640,14 @@ finetuned = evaluate(trainer.model, batch_size=32)
 show(baseline, "Before training")
 show(finetuned, "After training")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Evaluating:   0%|          | 0/3 [00:00<?, ?it/s]
+Before training: valid JSON 93.8% | field accuracy 55.6% | exact match 3.1% | 2078 output tokens
+After training: valid JSON 100.0% | field accuracy 87.7% | exact match 36.5% | 208 output tokens
+```
+{/* OUTPUT:end */}
 
 To see what changed, run the original model and the fine-tuned model on the same test receipts. With LoRA, you don't need to load the original model again: `disable_adapter()` temporarily turns the adapter off. For each field, the code prints the gold value and both extractions, each marked ✅ or ❌.
 
@@ -405,6 +678,92 @@ for example in dataset["test"].select([3, 17, 42]):
         print(f"{path[:19]:<20} {json.dumps(gold_value, ensure_ascii=False)[:23]:<24} {cell(original_fields, path, gold_fields)[:29]:<30} {cell(finetuned_fields, path, gold_fields)[:36]}")
 ```
 
+{/* OUTPUT:start */}
+<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-2.png" alt="Output" />
+
+```text Output
+🧠 Fine-tuned reasoning:
+The receipt reads, line by line:
+1X @11000 11,000
+DONAT GULA 1.00xITEMs
+SUBTOTAL 11,000
+TOTAL 11,000
+CASH 11,000
+
+Now I fill the schema from these lines.
+
+field                gold                     original                       fine-tuned
+items[0].name        "DONAT GULA"             ✅ "DONAT GULA"                 ✅ "DONAT GULA"
+items[0].quantity    "1X"                     ✅ "1X"                         ✅ "1X"
+items[0].price       "11,000"                 ✅ "11,000"                     ✅ "11,000"
+subtotal             "11,000"                 ✅ "11,000"                     ✅ "11,000"
+discount             null                     ❌ (missing)                    ✅ null
+service              null                     ❌ (missing)                    ✅ null
+tax                  null                     ❌ (missing)                    ✅ null
+total                "11,000"                 ✅ "11,000"                     ✅ "11,000"
+cash                 "11,000"                 ✅ "11,000"                     ✅ "11,000"
+change               null                     ❌ (missing)                    ✅ null
+card                 null                     ❌ (missing)                    ✅ null
+```
+
+<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-3.png" alt="Output" />
+
+```text Output
+🧠 Fine-tuned reasoning:
+The receipt reads, line by line:
+Propolis Cair 1 156000
+156000
+Sub Total 158000
+Tunai 156000
+Kembalian Rp. 0
+
+Now I fill the schema from these lines.
+
+field                gold                     original                       fine-tuned
+items[0].name        "Propolis Cair"          ❌ "Propolis Cair 1"            ❌ "Propolis Cair 1"
+items[0].quantity    "1"                      ❌ "156000"                     ❌ "156000"
+items[0].price       "156000"                 ✅ "156000"                     ✅ "156000"
+subtotal             null                     ❌ "158000"                     ❌ "158000"
+discount             null                     ❌ (missing)                    ✅ null
+service              null                     ❌ (missing)                    ✅ null
+tax                  null                     ❌ (missing)                    ✅ null
+total                "156000"                 ❌ (missing)                    ✅ "156000"
+cash                 "156000"                 ❌ (missing)                    ✅ "156000"
+change               "Rp. 0"                  ❌ (missing)                    ✅ "Rp. 0"
+card                 null                     ❌ (missing)                    ✅ null
+```
+
+<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-4.png" alt="Output" />
+
+```text Output
+🧠 Fine-tuned reasoning:
+The receipt reads, line by line:
+6 Pcs Cheese Tart 165000.00
+Box of 6
+PP Carrier
+Subtotal: Rp165000.00
+Total Tax Included: Rp15000.00
+Total: Rp165000.00
+Customer Paid Cash: Rp200000.00
+Customer Change: Rp35000.00
+
+Now I fill the schema from these lines.
+
+field                gold                     original                       fine-tuned
+items[0].name        "Cheese Tart"            ✅ "Cheese Tart"                ✅ "Cheese Tart"
+items[0].quantity    "6"                      ✅ "6"                          ❌ "6 Pcs"
+items[0].price       "165000.00"              ✅ "165000.00"                  ✅ "165000.00"
+subtotal             "Rp 165000.00"           ✅ "Rp165000.00"                ✅ "Rp165000.00"
+discount             null                     ✅ null                         ✅ null
+service              null                     ❌ (missing)                    ✅ null
+tax                  "Rp 15000.00"            ✅ "Rp15000.00"                 ✅ "Rp15000.00"
+total                "Rp 165000.00"           ✅ "Rp165000.00"                ✅ "Rp165000.00"
+cash                 "Rp 200000.00"           ❌ (missing)                    ✅ "Rp200000.00"
+change               "Rp 35000.00"            ✅ "Rp35000.00"                 ✅ "Rp35000.00"
+card                 null                     ❌ (missing)                    ✅ null
+```
+{/* OUTPUT:end */}
+
 And the summary over all the test receipts:
 
 ```python
@@ -413,6 +772,16 @@ for metric in ["valid_json", "field_accuracy", "exact_match"]:
     print(f"{metric:<16}{baseline[metric]:>10.1%}{finetuned[metric]:>12.1%}")
 print(f"{'output tokens':<16}{baseline['tokens']:>10.0f}{finetuned['tokens']:>12.0f}")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+                  original  fine-tuned
+valid_json           93.8%      100.0%
+field_accuracy       55.6%       87.7%
+exact_match           3.1%       36.5%
+output tokens         2078         208
+```
+{/* OUTPUT:end */}
 
 ### Step 7: Save and merge the model
 
@@ -433,6 +802,13 @@ print(f"Merged model saved to: {output_dir}")
 # merged_model.push_to_hub("your-username/vision-sft-model")
 # processor.push_to_hub("your-username/vision-sft-model")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
+Merged model saved to: ./vision-sft-model-merged
+```
+{/* OUTPUT:end */}
 
 To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [deploy it](/deployment/overview) with llama.cpp, MLX, or vLLM.
 

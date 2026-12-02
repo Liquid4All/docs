@@ -71,6 +71,22 @@ dtype = torch.bfloat16 if use_bf16 else torch.float16
 print(f"Precision: {dtype}")
 ```
 
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+W1202 13:06:14.076000 7 site-packages/torch/utils/_pytree.py:646] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+W1202 13:06:14.126000 7 site-packages/torch/utils/_pytree.py:646] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+PyTorch version: 2.15.0+cu132
+Transformers version: 5.19.0
+TRL version: 1.15.0
+PEFT version: 0.21.2
+Precision: torch.bfloat16
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
 ### Step 1: Load the decision model and tokenizer
 
 Load the model and its tokenizer. The decision API (`system_one` for one input, `system_one_batch` for many) is in the model's own code, so the model loads with `trust_remote_code=True`. The code also downloads the model repository, which contains `prompt.py`: the module that turns an input and a question into a prompt. Step 2 reuses it to build the training data, so the model sees the exact same prompt during training and inference.
@@ -99,6 +115,32 @@ tokenizer = AutoTokenizer.from_pretrained(model_id)
 print(f"Parameters: {model.num_parameters():,}")
 ```
 
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+Downloading bytes:           |  0.00B            
+Reconstructing (incomplete total...): |          |  0.00B /  0.00B            
+Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/d1-3B:
+- hybrid.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/d1-3B:
+- prompt.py
+- api.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/d1-3B:
+- lfm2_vl.py
+- runner.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+Loading weights:   0%|          | 0/707 [00:00<?, ?it/s]
+Parameters: 3,123,483,888
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
 Each question uses one of three types:
 
 - `noul`: yes or no, as P(yes)
@@ -126,6 +168,12 @@ response = model.system_one(state=state, questions=questions)
 print(response)
 ```
 
+{/* OUTPUT:start */}
+```text Output
+{'answers': {'team': {'type': 'choice', 'choice': 'billing', 'confidence': 0.982860184342666, 'probabilities': {'billing': 0.982860184342666, 'technical': 0.01091859038543887, 'fraud': 0.0062212252718952575}}}, 'usage': {'input_tokens': 61, 'output_tokens': 0}}
+```
+{/* OUTPUT:end */}
+
 Under the hood, the model renders the input (the state) and the question into a single prompt. Each option gets a short code (`A`, `B`, `C`, ...), and the prompt ends right after the assistant header:
 
 ```python
@@ -139,6 +187,25 @@ rendered_prompt = render(
 )
 print(rendered_prompt)
 ```
+
+{/* OUTPUT:start */}
+```text Output
+<|startoftext|><|im_start|>user
+I was charged twice this month, please refund one of them.
+
+
+QUESTION:
+Which team should handle this?
+
+Options:
+A Charges, refunds, invoices
+B App or site faults
+C Suspected unauthorised use
+
+Reply with the option code only.<|im_end|>
+<|im_start|>assistant
+```
+{/* OUTPUT:end */}
 
 The model then runs one forward pass and reads the next-token probabilities at the end of the prompt, the **answer slot**. It only looks at the tokens of the option codes and normalizes them into the probabilities above. So fine-tuning a decision model is regular SFT where **the completion is a single token, the code of the correct option**, followed by the end-of-turn token.
 
@@ -162,11 +229,31 @@ print(f"Train samples: {len(train_dataset)}")
 print(f"Test samples: {len(test_dataset)}")
 ```
 
+{/* OUTPUT:start */}
+```text Output
+README.md:   0%|          | 0.00/16.6k [00:00<?, ?B/s]
+data/train-00000-of-00001.parquet: reconstructing file:   0%|          |  0.00B /  294kB            
+data/train-00000-of-00001.parquet: downloading bytes:           |  0.00B            
+data/test-00000-of-00001.parquet: reconstructing file:   0%|          |  0.00B / 91.4kB            
+data/test-00000-of-00001.parquet: downloading bytes:           |  0.00B            
+Generating train split:   0%|          | 0/9993 [00:00<?, ? examples/s]
+Generating test split:   0%|          | 0/3076 [00:00<?, ? examples/s]
+Train samples: 3000
+Test samples: 100
+```
+{/* OUTPUT:end */}
+
 Look at one training example:
 
 ```python
 print(train_dataset[0])
 ```
+
+{/* OUTPUT:start */}
+```text Output
+{'text': 'How long is a top up supposed to be pending, because an hour is too long! Can you fix this to go through?', 'label': 47, 'label_text': 'pending_top_up'}
+```
+{/* OUTPUT:end */}
 
 **Split by case.** Banking77 contains reworded versions of the same request, such as "can you tell me why my transfer failed?" and "Can you please tell me why my transfer failed?". If one lands in training and the other in evaluation, the evaluation rewards memorization and overstates what fine-tuning gained. So the code splits by **case**: messages that ask the same thing stay on the same side. If your own data has a case, ticket, or conversation ID, group by that. Banking77 has none, so the code approximates one: two messages belong to the same case when they share at least 80% of their words.
 
@@ -224,6 +311,14 @@ print(f"{len(cases) - len(case_sizes)} training messages reword another training
 print(f"No case on both sides: {len(sft_train)} train and {len(sft_eval)} eval messages")
 ```
 
+{/* OUTPUT:start */}
+```text Output
+Dropped 6 training messages that reword a test message
+77 training messages reword another training message
+No case on both sides: 2694 train and 300 eval messages
+```
+{/* OUTPUT:end */}
+
 **Define the decision.** The code turns the classification task into a single `choice` question. Each intent becomes one option, described by its label name.
 
 The option codes are assigned by position: the first option gets the first code, the second option the second, and so on. If every training example had the options in the same order, the model could learn which code means which intent without reading the option list. Adding or reordering an intent later would then shift the codes and break the fine-tuned model. To avoid that, every training example gets its own random subset of the intents, in a random order.
@@ -243,6 +338,13 @@ codes = {label: code for label, (code, _) in zip(labels, aliases(tokenizer, labe
 print(f"Number of options: {len(labels)}")
 print(f"First option codes: {dict(list(codes.items())[:5])}")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Number of options: 77
+First option codes: {'Refund_not_showing_up': '00', 'activate_my_card': '01', 'age_limit': '02', 'apple_pay_or_google_pay': '03', 'atm_support': '04'}
+```
+{/* OUTPUT:end */}
 
 With up to 26 options, the model uses the letters `A` to `Z` as codes. With more options, as here, it switches to the two-digit codes `00` to `76`, each of which is a single token. Going from 26 to 27 options therefore changes every code at once, which is another reason to train on shuffled option lists. The subsets keep at least 27 options, so the codes stay two-digit, as they are when you ask with all 77 intents.
 
@@ -289,6 +391,83 @@ print(f"\nPrompt:\n{train_dataset_sft[0]['prompt']}")
 print(f"\nCompletion: {train_dataset_sft[0]['completion']!r}")
 ```
 
+{/* OUTPUT:start */}
+```text Output
+Map:   0%|          | 0/2694 [00:00<?, ? examples/s]
+Map:   0%|          | 0/300 [00:00<?, ? examples/s]
+Train samples: 2694
+Eval samples: 300
+
+Prompt:
+<|startoftext|><|im_start|>user
+Whats the process of tranfering money into an account?
+
+
+QUESTION:
+Which intent does this banking customer message express?
+
+Options:
+00 reverted card payment?
+01 card acceptance
+02 cash withdrawal charge
+03 card swallowed
+04 declined cash withdrawal
+05 get physical card
+06 wrong exchange rate for cash withdrawal
+07 request refund
+08 wrong amount of cash received
+09 automatic top up
+10 transaction charged twice
+11 apple pay or google pay
+12 top up by bank transfer charge
+13 edit personal details
+14 card payment not recognised
+15 card linking
+16 verify my identity
+17 supported cards and currencies
+18 extra charge on statement
+19 compromised card
+20 age limit
+21 terminate account
+22 top up by card charge
+23 card delivery estimate
+24 visa or mastercard
+25 direct debit payment not recognised
+26 atm support
+27 order physical card
+28 cash withdrawal not recognised
+29 exchange charge
+30 balance not updated after bank transfer
+31 why verify identity
+32 lost or stolen phone
+33 disposable card limits
+34 get disposable virtual card
+35 declined card payment
+36 transfer into account
+37 verify source of funds
+38 unable to verify identity
+39 transfer timing
+40 cancel transfer
+41 card payment wrong exchange rate
+42 country support
+43 getting spare card
+44 card arrival
+45 Refund not showing up
+46 passcode forgotten
+47 pending cash withdrawal
+48 top up by cash or cheque
+49 transfer not received by recipient
+50 card not working
+51 pin blocked
+
+Reply with the option code only.<|im_end|>
+<|im_start|>assistant
+
+
+Completion: '36<|im_end|>'
+```
+{/* OUTPUT:end */}
+
 Look at two training messages with the same intent. Each prompt has its own option list, so `card arrival` gets a different code in each, and the model has to read the list to answer.
 
 ```python
@@ -301,6 +480,22 @@ for i in [i for i, label in enumerate(sft_train["label_text"]) if label == "card
     print(f"Correct option: {next(option for option in options if option.endswith(' card arrival'))}")
     print(f"Completion: {train_dataset_sft[i]['completion']!r}\n")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Message: Where is the card I ordered 2 weeks ago?
+Number of options: 76
+First options: ['00 get disposable virtual card', '01 edit personal details', '02 getting virtual card']
+Correct option: 08 card arrival
+Completion: '08<|im_end|>'
+
+Message: Can I track when my card will be delivered?
+Number of options: 69
+First options: ['00 activate my card', '01 getting spare card', '02 getting virtual card']
+Correct option: 55 card arrival
+Completion: '55<|im_end|>'
+```
+{/* OUTPUT:end */}
 
 ### Step 3: Evaluate the base model
 
@@ -323,6 +518,13 @@ baseline_accuracy, baseline_predictions = evaluate(model, test_dataset)
 print(f"Baseline accuracy: {baseline_accuracy:.1%}")
 ```
 
+{/* OUTPUT:start */}
+```text Output
+  0%|          | 0/7 [00:00<?, ?it/s]
+Baseline accuracy: 83.0%
+```
+{/* OUTPUT:end */}
+
 ### Step 4: Configure the trainer for SFT
 
 Training uses the standard Transformers class, not the decision API: the checkpoint uses standard module names, so it loads without custom code and `SFTTrainer` can train it. Free the GPU memory, then load the same weights again for training.
@@ -342,6 +544,12 @@ model = AutoModelForImageTextToText.from_pretrained(
     # quantization_config=BitsAndBytesConfig(load_in_4bit=True),  # for QLoRA
 )
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Loading weights:   0%|          | 0/707 [00:00<?, ?it/s]
+```
+{/* OUTPUT:end */}
 
 The task is text-only, so the code adapts only the language model: its attention projections (`q_proj`, `k_proj`, `v_proj`, `out_proj`), its short convolutions (`in_proj`, `out_proj`), and its MLP (`w1`, `w2`, `w3`). The vision encoder uses some of the same names, so `exclude_modules` keeps it frozen.
 
@@ -403,6 +611,23 @@ trainer = SFTTrainer(
 trainer.model.print_trainable_parameters()
 ```
 
+{/* OUTPUT:start */}
+```text Output
+Adding EOS to train dataset:   0%|          | 0/2694 [00:00<?, ? examples/s]
+Tokenizing train dataset:   0%|          | 0/2694 [00:00<?, ? examples/s]
+Building labels for train dataset:   0%|          | 0/2694 [00:00<?, ? examples/s]
+Truncating train dataset:   0%|          | 0/2694 [00:00<?, ? examples/s]
+Dropping fully masked examples from train dataset:   0%|          | 0/2694 [00:00<?, ? examples/s]
+Adding EOS to eval dataset:   0%|          | 0/300 [00:00<?, ? examples/s]
+Tokenizing eval dataset:   0%|          | 0/300 [00:00<?, ? examples/s]
+Building labels for eval dataset:   0%|          | 0/300 [00:00<?, ? examples/s]
+Truncating eval dataset:   0%|          | 0/300 [00:00<?, ? examples/s]
+Dropping fully masked examples from eval dataset:   0%|          | 0/300 [00:00<?, ? examples/s]
+[RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
+trainable params: 24,461,312 || all params: 3,147,945,200 || trainable%: 0.7771
+```
+{/* OUTPUT:end */}
+
 ### Step 5: Train the decision model with SFT
 
 Launch training:
@@ -411,11 +636,32 @@ Launch training:
 trainer.train()
 ```
 
+{/* OUTPUT:start */}
+```text Output
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+/usr/local/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[169/169 04:21, Epoch 1/1]
+Step  Training Loss  Validation Loss  Entropy   Mean Token Accuracy  Num Tokens
+50    0.181457       0.226825         0.170227  0.934211             264665.000000
+100   0.147709       0.174278         0.107536  0.953947             529059.000000
+150   0.095871       0.152732         0.150259  0.957237             793472.000000
+169   0.182631       0.152235         0.151570  0.955592             888013.000000
+TrainOutput(global_step=169, training_loss=0.1860811646873429, metrics={'train_runtime': 264.505, 'train_samples_per_second': 10.185, 'train_steps_per_second': 0.639, 'total_flos': 1.932211187810803e+16, 'train_loss': 0.1860811646873429, 'epoch': 1.0})
+```
+{/* OUTPUT:end */}
+
 Then check the peak GPU memory the training used:
 
 ```python
 print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Peak GPU memory: 8.6 GB
+```
+{/* OUTPUT:end */}
 
 ### Step 6: Evaluate the fine-tuned model
 
@@ -450,6 +696,16 @@ finetuned_accuracy, finetuned_predictions = evaluate(finetuned, test_dataset)
 print(f"Baseline accuracy:   {baseline_accuracy:.1%}")
 print(f"Fine-tuned accuracy: {finetuned_accuracy:.1%}")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
+Loading weights:   0%|          | 0/707 [00:00<?, ?it/s]
+  0%|          | 0/7 [00:00<?, ?it/s]
+Baseline accuracy:   83.0%
+Fine-tuned accuracy: 88.0%
+```
+{/* OUTPUT:end */}
 
 ### Step 7: Save and merge the model
 
