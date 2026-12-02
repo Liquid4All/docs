@@ -63,7 +63,7 @@ If you have a credit code from Liquid AI, enter it under **Redeem a code**. Each
 
 ## Auto-reload
 
-Auto-reload keeps credit on your account without you having to buy it each time. Set it up under **Auto-reload** on the Billing page. It needs a card on file.
+Auto-reload keeps credit on your account without you having to buy it each time. Set it up under **Auto-reload** on the Billing page. It needs a card on file, and works for pay-as-you-go and invoiced organizations.
 
 | Setting | What it does |
 | --- | --- |
@@ -77,7 +77,7 @@ For example, with a threshold of $10, a reload of $50, and a monthly maximum of 
 ### What happens at the monthly maximum
 
 - **Stop API requests: on.** Once this month's usage reaches the maximum, API requests fail with `402` until the next month starts. Raise the maximum or turn the option off to resume right away. Use this for a hard monthly budget.
-- **Stop API requests: off.** Auto-reload pauses until the next month, and your requests keep working. Once your credit is used up, further usage is billed to your card the regular pay-as-you-go way, at the billing threshold and at the end of the month.
+- **Stop API requests: off.** Auto-reload pauses until the next month, and your requests keep working. Once your credit is used up, further usage is billed your usual way: to your card at the billing threshold and at the end of the month, or on your monthly invoice if you are on invoice billing.
 
 <Warning>
   The monthly maximum on its own limits what auto-reload charges, not your total spend. To cap spend, turn on **Stop API requests at the monthly maximum**.
@@ -99,7 +99,8 @@ Once on invoice billing:
 - Each invoice is due 30 days after it is sent, unless we have agreed other payment terms with you.
 - On the 1st of each month you also receive a usage statement for the month before, with usage and price by model.
 - If an invoice is more than 30 days overdue, requests are paused until it is paid.
-- Auto-reload and its monthly limit no longer apply.
+- You can still add a card to buy credit and use auto-reload with its monthly limit. Credit you buy is used before usage is invoiced. The card is optional and is never charged for usage.
+- Credit requests and credit codes are for pay-as-you-go organizations.
 
 For volume pricing or a contract, [contact us](https://www.liquid.ai/connect).
 
