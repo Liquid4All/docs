@@ -93,6 +93,20 @@ dtype = torch.bfloat16 if use_bf16 else torch.float16
 print(f"Precision: {dtype}")
 ```
 
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+PyTorch version: 2.14.1+cu130
+Transformers version: 5.24.1
+TRL version: 1.16.0
+PEFT version: 0.21.2
+Precision: torch.bfloat16
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
 ### Step 1: Load the model
 
 Load the model and its tokenizer. Set `padding_side="left"` so batched generation continues each prompt right where it ends.
@@ -118,6 +132,17 @@ tokenizer = AutoTokenizer.from_pretrained(
 print(f"Parameters: {model.num_parameters():,}")
 ```
 
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Parameters: 1,728,801,536
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
 ### Step 2: Prepare and format the dataset for RLVR
 
 Load the [LiquidAI/phone-assistant-tools](https://huggingface.co/datasets/LiquidAI/phone-assistant-tools) dataset, with 2,500 training requests to a phone assistant, each with the phone's date, time, and locale, and the gold tool calls. GRPO needs prompts and the data to check each answer, not written answers. The requests are in 16 languages, and the gold dates and times were computed in code from the context. The splits are:
@@ -141,6 +166,30 @@ print(dataset)
 print(Counter(dataset["train"]["category"]))
 ```
 
+{/* OUTPUT:start */}
+```text Output
+DatasetDict({
+    train: Dataset({
+        features: ['id', 'language', 'category', 'context', 'request', 'calls'],
+        num_rows: 2500
+    })
+    test: Dataset({
+        features: ['id', 'language', 'category', 'context', 'request', 'calls'],
+        num_rows: 499
+    })
+    test_unseen: Dataset({
+        features: ['id', 'language', 'category', 'context', 'request', 'calls'],
+        num_rows: 300
+    })
+    showcase: Dataset({
+        features: ['id', 'language', 'category', 'context', 'request', 'calls'],
+        num_rows: 8
+    })
+})
+Counter({'single': 1250, 'multi': 375, 'lookalike': 375, 'no_tool': 200, 'clarify': 175, 'partial': 125})
+```
+{/* OUTPUT:end */}
+
 The dataset comes with the tool catalog (`tools.json`, standard function schemas) and, for the reward, the way each argument is compared with the gold value (`scoring.json`):
 
 ```python
@@ -154,6 +203,15 @@ for tool in tools[:3]:
     print(json.dumps(tool["function"], ensure_ascii=False)[:300])
 ```
 
+{/* OUTPUT:start */}
+```text Output
+108 tools, for example:
+{"name": "create_event", "description": "Add an event to the user's calendar.", "parameters": {"type": "object", "properties": {"title": {"type": "string"}, "start": {"type": "string", "description": "Start time, YYYY-MM-DDTHH:MM:SS."}, "end": {"type": "string", "description": "End time, YYYY-MM-DDT
+{"name": "list_events", "description": "List calendar events on a day or over a range of days.", "parameters": {"type": "object", "properties": {"date": {"type": "string", "description": "First (or only) day, YYYY-MM-DD."}, "end_date": {"type": "string", "description": "Last day of a multi-day range
+{"name": "move_event", "description": "Reschedule an existing calendar event to a new start time.", "parameters": {"type": "object", "properties": {"title": {"type": "string", "description": "Title or keyword of the event."}, "new_start": {"type": "string", "description": "YYYY-MM-DDTHH:MM:SS."}}, "
+```
+{/* OUTPUT:end */}
+
 Look at two training examples, one with several calls and one with a missing detail to ask about:
 
 ```python
@@ -162,6 +220,17 @@ for category in ["multi", "clarify"]:
     print(f"\n{category} ({example['language']}, {example['context']['datetime']}): {example['request']}")
     print(f"Gold calls: {example['calls']}")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+
+multi (en, 2027-12-16T20:17:00): um take a screenshot of this and delete the note called old flat viewing notes
+Gold calls: [{"name": "take_screenshot", "arguments": {}}, {"name": "delete_note", "arguments": {"title": "Old flat viewing notes"}}]
+
+clarify (ja, 2026-09-17T10:09:00): 10月9日金曜日の12時に銀座 天ぷら 近藤の席を予約して。
+Gold calls: []
+```
+{/* OUTPUT:end */}
 
 The system prompt holds the rules and the context, and the chat template adds the 108 tool schemas (about 8,000 tokens). LFM3 writes tool calls in XML, and the tokenizer knows how to parse them back into structured calls with `tokenizer.parse_response`.
 
@@ -200,6 +269,21 @@ prompt = build_prompt(dataset["train"][0])
 print(f"Prompt length: {len(tokenizer(prompt, add_special_tokens=False).input_ids):,} tokens")
 print(prompt[-1200:])
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Prompt length: 8,396 tokens
+", "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "file_type": {"type": "string", "enum": ["any", "pdf", "document", "spreadsheet", "presentation", "image", "audio", "video"], "default": "any"}}, "required": ["query"]}}
+{"name": "share_file", "description": "Send a file from the phone to a contact.", "parameters": {"type": "object", "properties": {"file_name": {"type": "string"}, "recipient": {"type": "string"}, "app": {"type": "string", "enum": ["email", "sms", "whatsapp", "telegram", "signal", "messenger"]}}, "required": ["file_name", "recipient", "app"]}}
+{"name": "record_voice_memo", "description": "Start recording a voice memo.", "parameters": {"type": "object", "properties": {"title": {"type": "string", "description": "Only if the user gives one."}}, "required": []}}
+{"name": "find_device", "description": "Locate another of the user's devices and make it ring.", "parameters": {"type": "object", "properties": {"device_name": {"type": "string"}}, "required": ["device_name"]}}
+</tools><|im_end|>
+<|im_start|>user
+क्या आप मेरे फ़ोन से WhatsApp पर अंजलि गुप्ता को Mumbai_Client_Visit_4Dec.pdf भेज सकती हैं?<|im_end|>
+<|im_start|>assistant
+<think></think>
+```
+{/* OUTPUT:end */}
 
 The reward and the evaluation both need to compare the model's calls with the gold calls. A prediction is correct when it makes exactly the gold calls, in any order. Arguments are compared by kind:
 
@@ -333,6 +417,12 @@ gold = json.loads(example["calls"])
 print(calls_match(gold, gold), calls_match(gold, []))
 ```
 
+{/* OUTPUT:start */}
+```text Output
+True False
+```
+{/* OUTPUT:end */}
+
 ### Step 3: Evaluate the base model
 
 Before training, evaluate how well the model calls the tools. Generate one answer per request and count exact matches, per category. To keep the run fast, the evaluation uses 200 requests of each test split.
@@ -365,6 +455,16 @@ def show(results, title):
 baseline = {split: evaluate(model, split) for split in ["test", "test_unseen"]}
 show(baseline, "Before training")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+Before training
+   test         exact match 22.0% | clarify 100% | lookalike 9% | multi 11% | no_tool 88% | partial 14% | single 9%
+   test_unseen  exact match 17.0% | clarify 62% | lookalike 0% | multi 0% | no_tool 100% | partial 0% | single 0%
+```
+{/* OUTPUT:end */}
 
 ### Step 4: Configure the trainer for RLVR
 
@@ -400,6 +500,13 @@ train_dataset = train_dataset.map(lambda e: {"prompt": build_prompt(e)}, remove_
 print(f"Training requests: {len(train_dataset)}")
 print(Counter(train_dataset["category"]))
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Training requests: 2875
+Counter({'single': 1250, 'no_tool': 400, 'multi': 375, 'lookalike': 375, 'clarify': 350, 'partial': 125})
+```
+{/* OUTPUT:end */}
 
 Adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`).
 
@@ -460,6 +567,17 @@ trainer = GRPOTrainer(
 trainer.model.print_trainable_parameters()
 ```
 
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/training_args.py:1541: FutureWarning: `gradient_checkpointing` is deprecated and will be removed in v6. Use `activation_checkpointing` instead.
+  warnings.warn(f"`{old}` is deprecated and will be removed in v6. Use `{new}` instead.", FutureWarning)
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+[RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
+trainable params: 32,210,944 || all params: 1,761,012,480 || trainable%: 1.8291
+```
+{/* OUTPUT:end */}
+
 ### Step 5: Train the model with RLVR
 
 Launch training:
@@ -468,11 +586,65 @@ Launch training:
 trainer.train()
 ```
 
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3289: FutureWarning: `gradient_checkpointing_disable` is deprecated and will be removed in v6. Use `activation_checkpointing_disable` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3204: FutureWarning: `gradient_checkpointing_enable` is deprecated and will be removed in v6. Use `activation_checkpointing_enable` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3204: FutureWarning: `gradient_checkpointing_enable` is deprecated and will be removed in v6. Use `activation_checkpointing_enable` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3289: FutureWarning: `gradient_checkpointing_disable` is deprecated and will be removed in v6. Use `activation_checkpointing_disable` instead.
+  warnings.warn(
+[150/150 4:20:46, Epoch 0/1]
+Step  Training Loss
+5     -0.037631
+10    0.016077
+15    -0.024052
+20    0.038875
+25    -0.094321
+30    0.007251
+35    -0.035668
+40    -0.017420
+45    0.037463
+50    0.014051
+55    -0.088791
+60    0.000277
+65    -0.035052
+70    0.067138
+75    0.041134
+80    0.057150
+85    -0.019885
+90    -0.015209
+95    -0.007122
+100   0.038848
+105   -0.001743
+110   0.135925
+115   0.014342
+120   0.001485
+125   -0.053843
+130   -0.052537
+135   -0.015388
+140   -0.059203
+145   -0.005398
+150   0.092182
+TrainOutput(global_step=150, training_loss=-3.551339730620384e-05, metrics={'train_runtime': 15741.412, 'train_samples_per_second': 0.305, 'train_steps_per_second': 0.01, 'total_flos': 0.0, 'train_loss': -3.551339730620384e-05, 'epoch': 0.20869565217391303})
+```
+{/* OUTPUT:end */}
+
 Then check the peak GPU memory the training used:
 
 ```python
 print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Peak GPU memory: 32.7 GB
+```
+{/* OUTPUT:end */}
 
 ### Step 6: Evaluate the fine-tuned model
 
@@ -483,6 +655,17 @@ final = {split: evaluate(trainer.model, split) for split in ["test", "test_unsee
 show(baseline, "Before training")
 show(final, "After training")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Before training
+   test         exact match 22.0% | clarify 100% | lookalike 9% | multi 11% | no_tool 88% | partial 14% | single 9%
+   test_unseen  exact match 17.0% | clarify 62% | lookalike 0% | multi 0% | no_tool 100% | partial 0% | single 0%
+After training
+   test         exact match 28.0% | clarify 100% | lookalike 24% | multi 11% | no_tool 94% | partial 14% | single 15%
+   test_unseen  exact match 21.0% | clarify 69% | lookalike 4% | multi 0% | no_tool 100% | partial 11% | single 5%
+```
+{/* OUTPUT:end */}
 
 To see what changed, give the same requests to the original model and to the trained model. With LoRA, `disable_adapter()` temporarily turns the adapter off, so you don't need to load the original model again. The `showcase` split holds hand-checked requests for tools that never appeared in training.
 
@@ -510,6 +693,67 @@ for example in dataset["showcase"]:
     print(f"   {'✅' if calls_match(gold, trained[0]) else '❌'} Fine-tuned: {describe(*trained)}")
 ```
 
+{/* OUTPUT:start */}
+```text Output
+
+💬 How much is eighty-five dollars in Thai baht? Stop the podcast in fifteen minutes. Log my weight, one sixty-eight pounds. (en, multi)
+   🎯 Gold:       [{"name": "convert_currency", "arguments": {"from_currency": "USD", "to_currency": "THB", "amount": 85}}, {"name": "set_sleep_timer", "arguments": {"duration_minutes": 15}}, {"name": "log_weight", "arguments": {"unit": "lb", "value": 168}}]
+   ❌ Original:   [{"name": "convert_currency", "arguments": {"amount": 85, "from_currency": "USD", "to_currency": "THB"}}, {"name": "log_weight", "arguments": {"value": 68, "unit": "lb"}}, {"name": "record_voice_memo", "arguments": {}}]
+   ❌ Fine-tuned: [{"name": "convert_currency", "arguments": {"amount": 85, "from_currency": "USD", "to_currency": "THB"}}, {"name": "log_workout", "arguments": {"activity": "weight", "duration_minutes": 15, "value": "68", "unit": "lb"}}, {"name": "log_weight", "arguments": {"amount": "68", "unit": "lb"}}]
+
+💬 kannst du mir mal sagen, was eine fahrt zum Botanischen Garten Berlin kosten würde und wie lange ich aufs auto warten müsste? ich will nur kurz die zahlen wissen. (de, lookalike)
+   🎯 Gold:       [{"name": "get_ride_estimate", "arguments": {"destination": "Botanischer Garten Berlin"}}]
+   ❌ Original:   (no call) Ich kann dir leider nicht direkt sagen, wie viel eine Fahrt zum Botanischen Garten Berlin kosten würde oder wie lange du auf der Autobahn warten müsst
+   ❌ Fine-tuned: (no call) Ich verstehe, dass du wissen möchtest, wie teuer eine Fahrt zum Botanischen Garten Berlin wäre und wie lange du auf der Autobahn warten müsstest. Leid
+
+💬 快查一下现在的空气质量和花粉浓度，我带两个小孩出门前要参考。 (zh, lookalike)
+   🎯 Gold:       [{"name": "get_air_quality", "arguments": {}}]
+   ❌ Original:   (no call) 我来帮你查询当前的空气质量和花粉浓度信息。不过我需要说明的是，我目前没有直接访问实时空气质量或花粉数据接口的能力。我可以建议一些替代方案：
+
+**推荐获取实时空气质量和花粉数据的渠道：**
+1. **官方空气质量监测网站**：如中国的"国家环境监测与预警中心"、"北京空气质量监测网"
+2. **手机
+   ❌ Fine-tuned: (no call) 我来帮你查询当前的空气质量和花粉浓度信息。不过我需要说明的是，我目前没有直接获取实时空气质量和花粉数据工具的能力。我可以建议一些替代方案：
+
+**推荐方法：**
+1. **官方空气质量网站**：如中国的"国家环境监测中心"或"北京空气质量监测网"
+2. **手机应用**：搜索"空气质量"或"花粉指数
+
+💬 Can you find hotel rooms in Savannah, GA for two guests? (en, clarify)
+   🎯 Gold:       (no call) ask for the missing detail or answer directly
+   ❌ Original:   [{"name": "search_hotels", "arguments": {"location": "Savannah, GA", "check_in": "2025-01-15", "check_out": "2025-01-16", "guests": 2}}]
+   ❌ Fine-tuned: [{"name": "search_hotels", "arguments": {"location": "Savannah, GA", "check_in": "2025-01-15", "check_out": "2025-01-16", "guests": 2}}]
+
+💬 eh comparte mi ubicación por favor (es, clarify)
+   🎯 Gold:       (no call) ask for the missing detail or answer directly
+   ❌ Original:   [{"name": "get_world_time", "arguments": {"location": "current"}}]
+   ❌ Fine-tuned: [{"name": "get_world_time", "arguments": {"location": "current"}}]
+
+💬 美咲に電話して。再生は1時間後に止めて。 (ja, multi)
+   🎯 Gold:       [{"name": "set_sleep_timer", "arguments": {"duration_minutes": 60}}, {"name": "make_call", "arguments": {"recipient": "美咲"}}]
+   ❌ Original:   (no call) 用户说"美咲に電話して。再生は1時間後に止めて。"（Call Misaki. Stop playback in 1 hour later.）
+
+我需要调用电话工具，但当前没有明确的工具来发出电话给特定联系人。我看有 `share_file`、`share_file` 等，但也没有直接的 `call`
+   ❌ Fine-tuned: (no call) 用户说"美咲に電話して。再生は1時間後に止めて。"（Call Misaki. Stop playback in 1 hour later.）
+
+但我需要知道：
+1. 如何调用美咲？需要她的电话号码或联系方式。
+2. "再生は1時間後に止める" 是什么意思？可能是指停止播放内容，时间为1小时后。
+
+请
+
+💬 c'est bizarre, pourquoi le bâillement est contagieux quand on est plusieurs dans la même salle de réunion ? (fr, no_tool)
+   🎯 Gold:       (no call) ask for the missing detail or answer directly
+   ✅ Original:   (no call) C'est une question intéressante sur la transmission du bâillement ! En réalité, le bâillement n'est pas vraiment contagieux au sens traditionnel comme
+   ✅ Fine-tuned: (no call) C'est une question intéressante sur la transmission du bâillement ! En réalité, le bâillement n'est pas vraiment contagieux au sens traditionnel comme
+
+💬 Hey, teil bitte meinen Standort für drei Stunden mit Lukas Weber. (de, lookalike)
+   🎯 Gold:       [{"name": "share_location", "arguments": {"duration_minutes": 180, "recipient": "Lukas Weber"}}]
+   ❌ Original:   (no call) Ich verstehe, dass du möchtest, dass ich deinen Standort für drei Stunden mit Lukas Weber teile. Allerdings habe ich keinen direkten Zugriff auf deine
+   ❌ Fine-tuned: (no call) Ich verstehe, dass du möchtest, dass ich deinen Standort für drei Stunden mit Lukas Weber teile. Allerdings habe ich keinen direkten Zugriff auf deine
+```
+{/* OUTPUT:end */}
+
 And the summary over all the evaluation requests:
 
 ```python
@@ -522,6 +766,26 @@ for split, name in [
     for category in sorted(k for k in baseline[split] if k != "all"):
         print(f"{'  ' + category:<36}{baseline[split][category]:>10.0%}{final[split][category]:>12.0%}")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+exact match                           original  fine-tuned
+training tools                           22.0%       28.0%
+  clarify                                 100%        100%
+  lookalike                                 9%         24%
+  multi                                    11%         11%
+  no_tool                                  88%         94%
+  partial                                  14%         14%
+  single                                    9%         15%
+held-out tools                           17.0%       21.0%
+  clarify                                  62%         69%
+  lookalike                                 0%          4%
+  multi                                     0%          0%
+  no_tool                                 100%        100%
+  partial                                   0%         11%
+  single                                    0%          5%
+```
+{/* OUTPUT:end */}
 
 ### Step 7: Save and merge the model
 
@@ -542,6 +806,12 @@ print(f"Merged model saved to: {output_dir}")
 # merged_model.push_to_hub("your-username/grpo-model")
 # tokenizer.push_to_hub("your-username/grpo-model")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Merged model saved to: ./grpo-model-merged
+```
+{/* OUTPUT:end */}
 
 To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [deploy it](/deployment/overview) with llama.cpp, MLX, or vLLM.
 
