@@ -1,0 +1,148 @@
+---
+title: "Billing"
+description: "How the Liquid API is billed: trial credit, pay-as-you-go by card, prepaid credit and auto-reload, monthly limits, invoice billing, and what happens when a payment fails."
+---
+
+Usage of the Liquid API is billed per organization, by the token. You manage everything on the [Billing](https://console.liquid.ai/dashboard/billing) page of Liquid Console. Only organization admins can change billing; every member can see the status, credit, and invoices.
+
+The page has four tabs. **Config** holds your billing settings and balances, and is what the rest of this guide refers to unless it names another tab. **Invoices**, **Usage**, and **Commits and credits** show what you were billed, what you used, and how your credit was drawn down. Your **billing type** (Pay as you go, Invoice, or Unlimited) is shown in the **Status** panel.
+
+## How billing works
+
+| | |
+| --- | --- |
+| **What is billed** | Tokens of successful requests, at each model's price. Requests from the Console playground are billed like API requests. |
+| **Prices** | Per million input, cached input, and output tokens (and audio tokens for audio models). See the [Models](https://console.liquid.ai/dashboard/models) page of Liquid Console or the [pricing page](https://www.liquid.ai/pricing). |
+| **Who is billed** | The organization that owns the API key. All of an organization's keys and members share one balance and one invoice. |
+| **How you pay** | By card (pay-as-you-go), or by emailed invoice once approved. |
+
+Each response reports its own cost in `usage.cost`, in USD at list price, next to the token counts.
+
+## Trial credit
+
+Your personal workspace starts with a one-time **$2 trial credit**, usable for 364 days. No card is needed while it lasts. Additional organizations you create don't get a trial.
+
+When the trial credit runs out or expires, requests are paused until you add a card or get more credit.
+
+## Pay-as-you-go
+
+Add a card with **Add card** on the Billing page. From then on:
+
+- Your card is charged each time your unbilled usage reaches the **billing threshold** ($20 by default), and once at the end of each month for whatever is left.
+- Each charge has a receipt and an invoice, emailed to your billing email and listed on the **Invoices** tab.
+- Any credit you have is used first. Your card is only charged for usage beyond it.
+
+The **This period** panel shows your estimated charges so far this month, after credits and any discount.
+
+<Note>
+  Keep a card on file even if you hold prepaid credit. Without a card, requests pause once your trial and granted credit are used up.
+</Note>
+
+## Credit
+
+The **Credits** panel adds up the credit your organization can use now. Usage draws credit down before anything is charged to your card. All credit expires within 364 days of being issued.
+
+| Credit | Where it comes from |
+| --- | --- |
+| Trial credit | The $2 your personal workspace starts with. |
+| Prepaid credit | Bought with **Buy credit** or by auto-reload. |
+| Credit from Liquid AI | Granted by Liquid AI, from a credit request or a credit code. |
+| Credit for a model | Granted for one or more specific models. It pays only for those models' usage and is not part of the total. |
+
+### Buy credit
+
+**Buy credit** charges the card on file for an amount from $5 to $1,000 and adds it as prepaid credit, usable for 364 days. If the card is declined, nothing is charged. If your bank asks you to confirm the payment, the page shows a **Confirm payment** link; the credit is added once the payment goes through.
+
+### Redeem a code
+
+If you have a credit code from Liquid AI, enter it under **Redeem a code**. Each code can be redeemed once per organization.
+
+### Request credit
+
+**Request credit** asks Liquid AI for free credit: tell us what you are building and how much would help. It is available once your organization has **spent or paid $100**. The Billing page shows how far along you are. We review each request and the page shows the answer. While a request is under review, and for 30 days after it is answered, the button is disabled and the page shows where the request stands.
+
+## Auto-reload
+
+Auto-reload keeps credit on your account without you having to buy it each time. Set it up under **Auto-reload** on the Billing page. It needs a card on file.
+
+| Setting | What it does |
+| --- | --- |
+| **When credit falls below** | The balance that triggers a reload, from $5 to $1,000. |
+| **Charge my card for** | The amount of each reload, from $5 to $1,000. It is added as prepaid credit. |
+| **Monthly maximum** (optional) | The most auto-reload charges your card in a calendar month (UTC). The last reload of the month is cut to fit. |
+| **Stop API requests at the monthly maximum** | Decides what happens once the month's usage reaches the maximum. See below. |
+
+For example, with a threshold of $10, a reload of $50, and a monthly maximum of $200, your card is charged $50 each time your credit drops below $10, up to four times a month.
+
+### What happens at the monthly maximum
+
+- **Stop API requests: on.** Once this month's usage reaches the maximum, API requests fail with `402` until the next month starts. Raise the maximum or turn the option off to resume right away. Use this for a hard monthly budget.
+- **Stop API requests: off.** Auto-reload pauses until the next month, and your requests keep working. Once your credit is used up, further usage is billed to your card the regular pay-as-you-go way, at the billing threshold and at the end of the month.
+
+<Warning>
+  The monthly maximum on its own limits what auto-reload charges, not your total spend. To cap spend, turn on **Stop API requests at the monthly maximum**.
+</Warning>
+
+A few details:
+
+- Balances are checked about once a minute, so a reload can follow the dip by a minute, and usage can run slightly past a monthly maximum before requests stop.
+- If a reload fails, auto-reload turns itself off and the Billing page says why. A declined card is not charged. Check your card, then turn auto-reload back on.
+- A monthly limit with **Stop API requests** on stays in force when a failed reload turns auto-reload off. Turning auto-reload off yourself turns the limit off too.
+- The month's usage is measured at list price, less any discount on your account.
+
+## Invoice billing
+
+Instead of having a card charged, your organization can pay a monthly invoice. Use **Request invoice billing** in the **Invoice billing** panel and give the company's legal name, a billing email, and the monthly spend you expect. Like credit requests, it is available once your organization has **spent or paid $100**, and we review each request. Your card keeps being charged until the request is approved. While a request is under review, and for 30 days after it is answered, the button is disabled and the panel shows where the request stands.
+
+Once on invoice billing:
+
+- Usage is invoiced at the end of each month. The invoice is emailed to your billing email with a link to pay by card or bank transfer.
+- Each invoice is due 30 days after it is sent, unless we have agreed other payment terms with you.
+- On the 1st of each month you also receive a usage statement for the month before, with usage and price by model.
+- If an invoice is more than 30 days overdue, requests are paused until it is paid.
+- Auto-reload and its monthly limit no longer apply.
+
+For volume pricing or a contract, [contact us](https://www.liquid.ai/connect).
+
+## Invoices, receipts, and billing details
+
+- **Billing email.** Receipts and invoices go to the billing email shown in the **Status** panel. Admins can change it there.
+- **Invoices.** The **Invoices** tab lists this period's estimate and every past invoice. Expand a row for the breakdown by model, and use **View invoice** or **View receipt** to open or download it.
+- **Tax ID and billing address.** **Manage billing** opens the billing portal, where you add a tax ID or billing address to your invoices and replace or remove your card.
+- **Usage.** The **Usage** and **Commits and credits** tabs show usage and credit over time. The [Requests](https://console.liquid.ai/dashboard/requests) page lists individual requests with their token counts.
+
+## When requests are paused
+
+When your organization can't be served, the API returns `402` with `type: "insufficient_quota"` and a message naming the reason. A banner in Liquid Console says the same, and the organization's admins are emailed when credit runs low, when a charge fails, and when credit runs out with no card on file.
+
+| Status on the Billing page | Why | To resume |
+| --- | --- | --- |
+| No card on file | Credit is used up or expired, and there is no card. | Add a card, or get more credit. |
+| Payment failed | A charge to your card failed. | Replace the card. The failed charge is retried and requests resume once it is paid. |
+| Monthly limit reached | This month's usage reached your auto-reload monthly maximum with **Stop API requests** on. | Raise the maximum, turn the option off, or wait for the next month. |
+| Invoice overdue | An invoice is more than 30 days past its due date. | Pay the invoice from its email or from the **Invoices** tab. |
+| On hold | Liquid AI has paused the organization. | [Contact us](https://www.liquid.ai/connect). |
+
+Changes take effect within a few seconds. See [Error codes](/api/reference/error-codes) for the response format.
+
+## Resources
+
+<CardGroup cols={2}>
+
+<Card title="Billing in Liquid Console" icon="credit-card" iconType="light" href="https://console.liquid.ai/dashboard/billing">
+  Add a card, buy credit, set up auto-reload, and see invoices.
+</Card>
+
+<Card title="Pricing" icon="tag" iconType="light" href="https://www.liquid.ai/pricing">
+  Current prices for every model.
+</Card>
+
+<Card title="Rate limits" icon="gauge" iconType="light" href="/api/reference/rate-limits">
+  How many requests and tokens your organization can send.
+</Card>
+
+<Card title="Error codes" icon="triangle-exclamation" iconType="light" href="/api/reference/error-codes">
+  What each error means and what to do about it.
+</Card>
+
+</CardGroup>
