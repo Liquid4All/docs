@@ -81,6 +81,22 @@ dtype = torch.bfloat16 if use_bf16 else torch.float16
 print(f"Precision: {dtype}")
 ```
 
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+W1202 13:20:08.231000 7 site-packages/torch/utils/_pytree.py:630] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+W1202 13:20:08.283000 7 site-packages/torch/utils/_pytree.py:630] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+PyTorch version: 2.14.1+cu130
+Transformers version: 5.24.1
+TRL version: 1.16.0
+PEFT version: 0.21.2
+Precision: torch.bfloat16
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
 ### Step 1: Load the model
 
 Load the model and its tokenizer. Set `padding_side="left"` so batched generation continues each prompt right where it ends.
@@ -106,6 +122,27 @@ tokenizer = AutoTokenizer.from_pretrained(
 print(f"Parameters: {model.num_parameters():,}")
 ```
 
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+config.json:   0%|          | 0.00/1.45k [00:00<?, ?B/s]
+model.safetensors: reconstructing file:   0%|          |  0.00B / 3.46GB            
+model.safetensors: downloading bytes:           |  0.00B            
+Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]
+generation_config.json:   0%|          | 0.00/328 [00:00<?, ?B/s]
+tokenizer_config.json:   0%|          | 0.00/1.54k [00:00<?, ?B/s]
+tokenizer.json: reconstructing file:   0%|          |  0.00B / 17.9MB            
+tokenizer.json: downloading bytes:           |  0.00B            
+special_tokens_map.json:   0%|          | 0.00/92.0 [00:00<?, ?B/s]
+chat_template.jinja:   0%|          | 0.00/12.1k [00:00<?, ?B/s]
+Parameters: 1,728,801,536
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
 ### Step 2: Prepare and format the dataset for SFT
 
 Load the [LiquidAI/structured-extraction](https://huggingface.co/datasets/LiquidAI/structured-extraction) dataset, with 6,000 training examples of messy real-world documents and their extraction into JSON. Each example has a document type, its JSON schema, a document, and the gold extraction. The documents are fictional but realistic, in 16 languages, and some leave fields unanswered on purpose: the gold value is then `null`, and the model must not invent one.
@@ -122,6 +159,42 @@ dataset = load_dataset(dataset_id)
 print(dataset)
 ```
 
+{/* OUTPUT:start */}
+```text Output
+README.md:   0%|          | 0.00/1.97k [00:00<?, ?B/s]
+train.parquet: reconstructing file:   0%|          |  0.00B / 6.94MB            
+train.parquet: downloading bytes:           |  0.00B            
+test.parquet: reconstructing file:   0%|          |  0.00B /  605kB            
+test.parquet: downloading bytes:           |  0.00B            
+test_unseen.parquet: reconstructing file:   0%|          |  0.00B /  359kB            
+test_unseen.parquet: downloading bytes:           |  0.00B            
+showcase.parquet: reconstructing file:   0%|          |  0.00B / 22.5kB            
+showcase.parquet: downloading bytes:           |  0.00B            
+Generating train split:   0%|          | 0/6000 [00:00<?, ? examples/s]
+Generating test split:   0%|          | 0/500 [00:00<?, ? examples/s]
+Generating test_unseen split:   0%|          | 0/300 [00:00<?, ? examples/s]
+Generating showcase split:   0%|          | 0/6 [00:00<?, ? examples/s]
+DatasetDict({
+    train: Dataset({
+        features: ['id', 'doc_type', 'language', 'schema', 'document', 'extraction'],
+        num_rows: 6000
+    })
+    test: Dataset({
+        features: ['id', 'doc_type', 'language', 'schema', 'document', 'extraction'],
+        num_rows: 500
+    })
+    test_unseen: Dataset({
+        features: ['id', 'doc_type', 'language', 'schema', 'document', 'extraction'],
+        num_rows: 300
+    })
+    showcase: Dataset({
+        features: ['id', 'doc_type', 'language', 'schema', 'document', 'extraction'],
+        num_rows: 6
+    })
+})
+```
+{/* OUTPUT:end */}
+
 Look at one training example:
 
 ```python
@@ -130,6 +203,49 @@ print(f"\nDocument type: {example['doc_type']} ({example['language']})")
 print(f"\nDocument:\n{example['document'][:800]}")
 print(f"\nGold extraction:\n{json.dumps(json.loads(example['extraction']), indent=2, ensure_ascii=False)[:800]}")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+
+Document type: medical_appointment (en)
+
+Document:
+From: Northbank Dental Care <reminders@northbankdental.example>
+To: Eleanor Okafor <e.okafor@examplemail.com>
+Date: 4 November 2024
+Subject: Dental check-up - Tue 19 Nov, 09:30
+
+Dear Ms Okafor,
+
+This is a reminder for your routine dental check-up with Dr Priya Raman on Tuesday 19 November 2024 at 09:30.
+
+Clinic: Northbank Dental Care
+Address: 27 Larkspur Avenue, London N1 8TR
+Patient ref: PT-204817
+Previous appt: 12 September 2024
+
+Please arrive 10 mins early. No fasting is required for this appointment. To rearrange, call 020 7946 0821. Fax: 020 7946 0829 (enquiries only).
+
+Regards,
+Northbank Dental Care
+Patient admin team
+Tel 020 7946 0821 | www.northbankdental.example
+
+Gold extraction:
+{
+  "patient_name": "Eleanor Okafor",
+  "provider_name": "Priya Raman",
+  "clinic_name": "Northbank Dental Care",
+  "appointment_date": "2024-11-19",
+  "appointment_time": "09:30",
+  "appointment_type": "checkup",
+  "location": "27 Larkspur Avenue, London N1 8TR",
+  "fasting_required": false,
+  "contact_phone": "020 7946 0821",
+  "patient_id": "PT-204817"
+}
+```
+{/* OUTPUT:end */}
 
 The system prompt holds the extraction rules the dataset follows (date and number formats, `null` for missing information, ...) and the schema. The document goes in the user message, and the answer is the JSON object, on one line. Both the original and the fine-tuned model get the same instructions.
 
@@ -184,6 +300,24 @@ def to_prompt_completion(example):
 train_dataset = dataset["train"].map(to_prompt_completion, remove_columns=dataset["train"].column_names)
 print(tokenizer.apply_chat_template(train_dataset[0]["prompt"] + train_dataset[0]["completion"], tokenize=False, enable_thinking=False)[-700:])
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Map:   0%|          | 0/6000 [00:00<?, ? examples/s]
+8TR
+Patient ref: PT-204817
+Previous appt: 12 September 2024
+
+Please arrive 10 mins early. No fasting is required for this appointment. To rearrange, call 020 7946 0821. Fax: 020 7946 0829 (enquiries only).
+
+Regards,
+Northbank Dental Care
+Patient admin team
+Tel 020 7946 0821 | www.northbankdental.example<|im_end|>
+<|im_start|>assistant
+<think></think>{"patient_name": "Eleanor Okafor", "provider_name": "Priya Raman", "clinic_name": "Northbank Dental Care", "appointment_date": "2024-11-19", "appointment_time": "09:30", "appointment_type": "checkup", "location": "27 Larkspur Avenue, London N1 8TR", "fasting_required": false, "contact_phone": "020 7946 0821", "patient_id": "PT-204817"}<|im_end|>
+```
+{/* OUTPUT:end */}
 
 ### Step 3: Evaluate the base model
 
@@ -320,6 +454,21 @@ trainer = SFTTrainer(
 trainer.model.print_trainable_parameters()
 ```
 
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/training_args.py:1541: FutureWarning: `gradient_checkpointing` is deprecated and will be removed in v6. Use `activation_checkpointing` instead.
+  warnings.warn(f"`{old}` is deprecated and will be removed in v6. Use `{new}` instead.", FutureWarning)
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+Tokenizing train dataset:   0%|          | 0/6000 [00:00<?, ? examples/s]
+Building labels for train dataset:   0%|          | 0/6000 [00:00<?, ? examples/s]
+Truncating train dataset:   0%|          | 0/6000 [00:00<?, ? examples/s]
+Dropping fully masked examples from train dataset:   0%|          | 0/6000 [00:00<?, ? examples/s]
+[RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
+trainable params: 16,105,472 || all params: 1,744,907,008 || trainable%: 0.9230
+```
+{/* OUTPUT:end */}
+
 ### Step 5: Train the model with SFT
 
 Launch training:
@@ -328,11 +477,62 @@ Launch training:
 trainer.train()
 ```
 
+{/* OUTPUT:start */}
+```text Output
+[375/375 26:09, Epoch 1/1]
+Step  Training Loss
+10    0.157815
+20    0.027666
+30    0.018107
+40    0.016142
+50    0.017612
+60    0.013331
+70    0.012039
+80    0.014455
+90    0.010563
+100   0.011531
+110   0.009293
+120   0.009812
+130   0.009866
+140   0.009567
+150   0.007219
+160   0.009363
+170   0.008287
+180   0.007866
+190   0.008662
+200   0.007558
+210   0.007908
+220   0.009395
+230   0.007832
+240   0.008024
+250   0.007353
+260   0.006042
+270   0.006372
+280   0.007260
+290   0.006332
+300   0.006489
+310   0.006998
+320   0.007475
+330   0.007638
+340   0.006098
+350   0.006515
+360   0.006181
+370   0.005662
+TrainOutput(global_step=375, training_loss=0.013576785296201706, metrics={'train_runtime': 1574.6893, 'train_samples_per_second': 3.81, 'train_steps_per_second': 0.238, 'total_flos': 9.739425617742643e+16, 'train_loss': 0.013576785296201706, 'entropy': 0.007688832352869213, 'mean_token_accuracy': 0.9977464556694031, 'num_tokens': 9112357.0, 'epoch': 1.0})
+```
+{/* OUTPUT:end */}
+
 Then check the peak GPU memory the training used:
 
 ```python
 print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Peak GPU memory: 9.4 GB
+```
+{/* OUTPUT:end */}
 
 ### Step 6: Evaluate the fine-tuned model
 
@@ -343,6 +543,19 @@ finetuned = {split: evaluate(trainer.model, split) for split in ["test", "test_u
 show(baseline, "Before training")
 show(finetuned, "After training")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Evaluating test:   0%|          | 0/13 [00:00<?, ?it/s]
+Evaluating test_unseen:   0%|          | 0/13 [00:00<?, ?it/s]
+Before training
+   test         valid JSON 70.0% | field accuracy 29.3% | exact match 1.0%
+   test_unseen  valid JSON 69.5% | field accuracy 20.3% | exact match 0.5%
+After training
+   test         valid JSON 100.0% | field accuracy 97.7% | exact match 81.0%
+   test_unseen  valid JSON 100.0% | field accuracy 96.6% | exact match 74.0%
+```
+{/* OUTPUT:end */}
 
 To see what changed, run the original model and the fine-tuned model on the same documents. With LoRA, you don't need to load the original model again: `disable_adapter()` temporarily turns the adapter off.
 
@@ -377,6 +590,189 @@ for example in dataset["showcase"]:
         print(f"{path[:27]:<28} {json.dumps(gold_value, ensure_ascii=False)[:29]:<30} {cell(original_fields, path, gold_fields)[:33]:<34} {cell(finetuned_fields, path, gold_fields)[:40]}")
 ```
 
+{/* OUTPUT:start */}
+```text Output
+
+📄 real_estate_listing (fr)
+T0IT & TERRAIN IMM0BILIER — Agence des Lilas
+RÉF. BlEN : TT-2025-0274
+MAISON DE VILLE EN DUPLEX — 3 chambres
+Adresse : 12 allée des Tilleuls, 93260 Les Lilas
+À 5 min à pied du métro, commerces et écoles à proximité.
+Surf. hab1table : 86 m²
+P1ot : 48 m²
+Chambres : 3
+Salles de ba1ns : 2
+Année de constructi0n : 1987
+Prix initial : 329 000 €
+Baisse de 10 000 € — Prix actuel : 319 000 €
+Honora1res agen...
+
+field                        gold                           original                           fine-tuned
+listing_reference            "TT-2025-0274"                 ❌ invalid JSON                     ✅ "TT-2025-0274"
+property_type                "townhouse"                    ❌ invalid JSON                     ❌ "house"
+address                      "12 allée des Tilleuls, 93260  ❌ invalid JSON                     ✅ "12 allée des Tilleuls, 93260 Les Lila
+asking_price                 319000                         ❌ invalid JSON                     ✅ 319000
+currency                     "EUR"                          ❌ invalid JSON                     ✅ "EUR"
+living_area_sqm              86                             ❌ invalid JSON                     ✅ 86
+plot_area_sqm                48                             ❌ invalid JSON                     ✅ 48
+bedrooms                     3                              ❌ invalid JSON                     ✅ 3
+bathrooms                    2                              ❌ invalid JSON                     ✅ 2
+year_built                   1987                           ❌ invalid JSON                     ✅ 1987
+agent_name                   "Claire Ibert"                 ❌ invalid JSON                     ✅ "Claire Ibert"
+open_house_date              "2025-03-08"                   ❌ invalid JSON                     ✅ "2025-03-08"
+
+📄 pet_vaccination_record (pt)
+Nota da Marta: reencaminho o e-mail da clínica. Já marquei a consulta para 9 de janeiro de 2024, às 11:30. Ver se as vacinas estão em dia.
+
+De: Clínica Veterinária Jardim do Bicho <recepcao@jardimdobicho.example>
+Para: marta.vilar@exemplo.example
+Data: 18/12/2023 10:42
+Assunto: Lembrete: consulta anual e atualização vacinal de Bolinhas
+
+Bom dia, Marta Vilar,
+
+Vimos por este meio lembrar que a cons...
+
+field                        gold                           original                           fine-tuned
+pet_name                     "Bolinhas"                     ✅ "Bolinhas"                       ✅ "Bolinhas"
+species                      "dog"                          ❌ "cão"                            ✅ "dog"
+breed                        "Labrador Retriever"           ✅ "Labrador Retriever"             ✅ "Labrador Retriever"
+owner_name                   "Marta Vilar"                  ✅ "Marta Vilar"                    ✅ "Marta Vilar"
+microchip_number             null                           ✅ null                             ✅ null
+clinic_name                  "Clínica Veterinária Jardim d  ✅ "Clínica Veterinária Jardim do   ✅ "Clínica Veterinária Jardim do Bicho"
+vaccinations[0].vaccine      "Vacina polivalente canina"    ✅ "Vacina polivalente canina"      ✅ "Vacina polivalente canina"
+vaccinations[0].date_given   "2023-03-16"                   ❌ "16/03/2023"                     ✅ "2023-03-16"
+vaccinations[0].next_due_da  "2024-03-16"                   ❌ "16/03/2024"                     ✅ "2024-03-16"
+vaccinations[1].vaccine      "Vacina antirrábica"           ✅ "Vacina antirrábica"             ✅ "Vacina antirrábica"
+vaccinations[1].date_given   "2023-03-16"                   ❌ "16/03/2023"                     ✅ "2023-03-16"
+vaccinations[1].next_due_da  "2024-03-16"                   ❌ "16/03/2024"                     ✅ "2024-03-16"
+veterinarian                 "Inês Carvalhal"               ❌ "Dra. Inês Carvalhal"            ✅ "Inês Carvalhal"
+
+📄 course_enrollment_confirmation (it)
+---------- Messaggio inoltrato ----------
+Da: Centro di formazione musicale Crescendo <segreteria@crescendo.example>
+Inviato: sabato 21.06.2025 10:15
+A: m.invernizzi@webmail-ti.example
+Oggetto: Conferma iscrizione – ricevuta n. 2025-0347
+
+---------- Inoltrato da Marco Invernizzi ----------
+A: elena.pedrini@webmail-ti.example
+21.06.2025, 11:02
+
+Ecco la conferma della Crescendo, la giro anche alla n...
+
+field                        gold                           original                           fine-tuned
+student_name                 "Greta Invernizzi"             ✅ "Greta Invernizzi"               ✅ "Greta Invernizzi"
+course_name                  "Pianoforte per Bambini – liv  ✅ "Pianoforte per Bambini – livel  ✅ "Pianoforte per Bambini – livello prin
+course_code                  null                           ❌ "Crescendo"                      ✅ null
+institution                  "Centro di formazione musical  ✅ "Centro di formazione musicale   ✅ "Centro di formazione musicale Crescen
+start_date                   "2025-09-08"                   ✅ "2025-09-08"                     ✅ "2025-09-08"
+schedule                     null                           ❌ "lezioni in presenza"            ✅ null
+instructor                   null                           ✅ null                             ✅ null
+tuition_fee                  560.0                          ✅ 560.0                            ✅ 560.0
+currency                     "CHF"                          ✅ "CHF"                            ✅ "CHF"
+delivery_mode                "in_person"                    ✅ "in_person"                      ✅ "in_person"
+
+📄 subscription_renewal_notice (zh)
+【岚川云盘｜续费提酐 Renewa1 Notice】
+
+尊敬的用户：
+
+您好，闻清晏：
+账户持有人：闻清晏
+
+您订阅的“岚川云盘”将于 2024年6月18日 进行年度续费，并同步升级云存储配置。此次升级不另收费用，将在续费成功后自动生效。为避免服务中断，请在扣款前核对以下信息。
+
+续 费摘 要｜Aut0-Renew Summary
+本次续费扣费日：2024年6月18日 14:30
+本次续费价格（新价）：¥1,299.00
+调整前价格（旧价）：¥899.00
+计费周期：每年（年度自动续费，一个周期为 12 个月）
+币种：CNY
+
+价格说明：本次续费实际按新价 ¥1,299.00 收取；¥899.00 是本次调整前的旧标准，不作为本次扣款金额。
+
+账 单记 录｜Payrment Hlst0ry
+最近一次付款金额：¥749.00
+入账日期：2023-06-18
+备注：该笔款项为上一服务周期的历史...
+
+field                        gold                           original                           fine-tuned
+service_name                 "岚川云盘"                         ❌ (missing)                        ✅ "岚川云盘"
+customer_name                "闻清晏"                          ❌ (missing)                        ✅ "闻清晏"
+plan                         null                           ❌ (missing)                        ✅ null
+renewal_date                 "2024-06-18"                   ❌ (missing)                        ✅ "2024-06-18"
+renewal_price                1299                           ❌ (missing)                        ✅ 1299.0
+previous_price               899                            ❌ (missing)                        ✅ 899.0
+currency                     "CNY"                          ❌ (missing)                        ✅ "CNY"
+billing_cycle                "yearly"                       ❌ (missing)                        ✅ "yearly"
+payment_card_last4           null                           ❌ (missing)                        ✅ null
+cancel_by_date               "2024-06-16"                   ❌ (missing)                        ✅ "2024-06-16"
+
+📄 vehicle_accident_report (ja)
+差出人: 葛西 理恵 <rie.kasai@example.jp>
+送信日時: 2027年5月27日 9:18
+宛先: 青菱損害保険株式会社 事故受付ご担当者様
+件名: 鹿との衝突事故および接触事故のご報告
+
+お世話になっております。杉並区在住の葛西 理恵です。
+2027年5月25日 午後4時45分ごろ、東京都杉並区若草南3丁目付近の都道で、鹿が突然飛び出してきました。急ブレーキと回避行動を取った際に鹿と衝突し、さらに対向車線の車に接触しました。負傷者はなく、鹿は現場から立ち去りました。
+
+当方車両：杉並 580 え 31-06
+相手車両：足立 300 さ 45-82
+相手運転者：小柳 健吾
+相手保険会社：白樺丘損害保険株式会社
+
+警察にはこちらから通報し、警察官が現場に来て検証を行いました。現場には目撃者の横山 智花がおり、連絡先は080-7361-4920とのことです。相手方の運転者は...
+
+field                        gold                           original                           fine-tuned
+report_number                null                           ❌ invalid JSON                     ✅ null
+accident_date                "2027-05-25"                   ❌ invalid JSON                     ✅ "2027-05-25"
+accident_time                "16:45"                        ❌ invalid JSON                     ✅ "16:45"
+reporting_driver             "葛西 理恵"                        ❌ invalid JSON                     ✅ "葛西 理恵"
+reporting_vehicle_plate      "杉並 580 え 31-06"               ❌ invalid JSON                     ✅ "杉並 580 え 31-06"
+other_parties[0].name        "小柳 健吾"                        ❌ invalid JSON                     ❌ "足立 300 さ 45-82"
+other_parties[0].vehicle_pl  "足立 300 さ 45-82"               ❌ invalid JSON                     ✅ "足立 300 さ 45-82"
+other_parties[0].insurer     "白樺丘損害保険株式会社"                  ❌ invalid JSON                     ✅ "白樺丘損害保険株式会社"
+police_attended              true                           ❌ invalid JSON                     ✅ true
+estimated_damage             318000                         ❌ invalid JSON                     ✅ 318000
+currency                     "JPY"                          ❌ invalid JSON                     ✅ "JPY"
+
+📄 vehicle_accident_report (en)
+Forwarded from the claims desk at Morrow Logistics LLC — recieved 12/12/2023. Please review and file with teh safety team. - Jen
+
+MORROW LOGISTICS LLC
+VEHICLE ACCIDENT STATEMENT
+Report No.: MOR-23-12-0451
+Report date: 12/12/2023
+
+Driver statement (completed by reporting driver)
+Reporting driver: Natalie Kim
+Date of accident: December 11, 2023
+Time: 7:42 AM
+Location: I-94 Westbound near Exit 60, Ka...
+
+field                        gold                           original                           fine-tuned
+report_number                "MOR-23-12-0451"               ❌ invalid JSON                     ✅ "MOR-23-12-0451"
+accident_date                "2023-12-11"                   ❌ invalid JSON                     ✅ "2023-12-11"
+accident_time                "07:42"                        ❌ invalid JSON                     ✅ "07:42"
+location                     "I-94 Westbound near Exit 60,  ❌ invalid JSON                     ✅ "I-94 Westbound near Exit 60, Kalamazo
+reporting_driver             "Natalie Kim"                  ❌ invalid JSON                     ✅ "Natalie Kim"
+reporting_vehicle_plate      null                           ❌ invalid JSON                     ✅ null
+other_parties[0].name        "Owen R. Patel"                ❌ invalid JSON                     ✅ "Owen R. Patel"
+other_parties[0].vehicle_pl  "DTR 8842"                     ❌ invalid JSON                     ✅ "DTR 8842"
+other_parties[0].insurer     "Fogline Auto Mutual"          ❌ invalid JSON                     ✅ "Fogline Auto Mutual"
+other_parties[1].name        "Sofia Nguyen"                 ❌ invalid JSON                     ✅ "Sofia Nguyen"
+other_parties[1].vehicle_pl  "MJS 3091"                     ❌ invalid JSON                     ✅ "MJS 3091"
+other_parties[1].insurer     "Cedar Wren Assurance"         ❌ invalid JSON                     ✅ "Cedar Wren Assurance"
+injuries                     false                          ❌ invalid JSON                     ✅ false
+police_attended              null                           ❌ invalid JSON                     ✅ null
+estimated_damage             8650.0                         ❌ invalid JSON                     ✅ 8650
+currency                     "USD"                          ❌ invalid JSON                     ✅ "USD"
+```
+{/* OUTPUT:end */}
+
 And the summary over all the evaluation documents:
 
 ```python
@@ -388,6 +784,18 @@ for split, name in [
     for metric in ["valid_json", "field_accuracy", "exact_match"]:
         print(f"{name + ', ' + metric:<38}{baseline[split][metric]:>10.1%}{finetuned[split][metric]:>12.1%}")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+                                        original  fine-tuned
+seen document types, valid_json            70.0%      100.0%
+seen document types, field_accuracy        29.3%       97.7%
+seen document types, exact_match            1.0%       81.0%
+unseen document types, valid_json          69.5%      100.0%
+unseen document types, field_accuracy      20.3%       96.6%
+unseen document types, exact_match          0.5%       74.0%
+```
+{/* OUTPUT:end */}
 
 ### Step 7: Save and merge the model
 
@@ -408,6 +816,13 @@ print(f"Merged model saved to: {output_dir}")
 # merged_model.push_to_hub("your-username/sft-model")
 # tokenizer.push_to_hub("your-username/sft-model")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
+Merged model saved to: ./sft-model-merged
+```
+{/* OUTPUT:end */}
 
 To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [deploy it](/deployment/overview) with llama.cpp, MLX, or vLLM.
 

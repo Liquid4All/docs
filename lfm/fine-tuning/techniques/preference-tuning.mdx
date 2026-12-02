@@ -92,6 +92,22 @@ dtype = torch.bfloat16 if use_bf16 else torch.float16
 print(f"Precision: {dtype}")
 ```
 
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+W1202 13:20:18.014000 7 site-packages/torch/utils/_pytree.py:630] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+W1202 13:20:18.060000 7 site-packages/torch/utils/_pytree.py:630] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
+PyTorch version: 2.14.1+cu130
+Transformers version: 5.24.1
+TRL version: 1.16.0
+PEFT version: 0.21.2
+Precision: torch.bfloat16
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
 ### Step 1: Load the model
 
 Load the model and its tokenizer. Set `padding_side="left"` so batched generation continues each prompt right where it ends.
@@ -116,6 +132,27 @@ tokenizer = AutoTokenizer.from_pretrained(
 
 print(f"Parameters: {model.num_parameters():,}")
 ```
+
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+config.json:   0%|          | 0.00/1.45k [00:00<?, ?B/s]
+model.safetensors: reconstructing file:   0%|          |  0.00B / 3.46GB            
+model.safetensors: downloading bytes:           |  0.00B            
+Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]
+generation_config.json:   0%|          | 0.00/328 [00:00<?, ?B/s]
+tokenizer_config.json:   0%|          | 0.00/1.54k [00:00<?, ?B/s]
+tokenizer.json: reconstructing file:   0%|          |  0.00B / 17.9MB            
+tokenizer.json: downloading bytes:           |  0.00B            
+special_tokens_map.json:   0%|          | 0.00/92.0 [00:00<?, ?B/s]
+chat_template.jinja:   0%|          | 0.00/12.1k [00:00<?, ?B/s]
+Parameters: 1,728,801,536
+```
+
+</Accordion>
+{/* OUTPUT:end */}
 
 ### Step 2: Prepare and format the dataset for DPO
 
@@ -148,6 +185,42 @@ dataset = load_dataset(dataset_id)
 print(dataset)
 ```
 
+{/* OUTPUT:start */}
+```text Output
+README.md:   0%|          | 0.00/2.15k [00:00<?, ?B/s]
+train.parquet: reconstructing file:   0%|          |  0.00B / 9.94MB            
+train.parquet: downloading bytes:           |  0.00B            
+test.parquet: reconstructing file:   0%|          |  0.00B / 1.12MB            
+test.parquet: downloading bytes:           |  0.00B            
+test_unseen.parquet: reconstructing file:   0%|          |  0.00B /  675kB            
+test_unseen.parquet: downloading bytes:           |  0.00B            
+showcase.parquet: reconstructing file:   0%|          |  0.00B / 13.7kB            
+showcase.parquet: downloading bytes:           |  0.00B            
+Generating train split:   0%|          | 0/4072 [00:00<?, ? examples/s]
+Generating test split:   0%|          | 0/500 [00:00<?, ? examples/s]
+Generating test_unseen split:   0%|          | 0/300 [00:00<?, ? examples/s]
+Generating showcase split:   0%|          | 0/8 [00:00<?, ? examples/s]
+DatasetDict({
+    train: Dataset({
+        features: ['id', 'language', 'domain', 'documents', 'question', 'answerable', 'answer', 'reference_answer', 'evidence', 'unanswerable_type', 'fallback', 'chosen', 'rejected', 'rejected_type'],
+        num_rows: 4072
+    })
+    test: Dataset({
+        features: ['id', 'language', 'domain', 'documents', 'question', 'answerable', 'answer', 'reference_answer', 'evidence', 'unanswerable_type', 'fallback', 'chosen', 'rejected', 'rejected_type'],
+        num_rows: 500
+    })
+    test_unseen: Dataset({
+        features: ['id', 'language', 'domain', 'documents', 'question', 'answerable', 'answer', 'reference_answer', 'evidence', 'unanswerable_type', 'fallback', 'chosen', 'rejected', 'rejected_type'],
+        num_rows: 300
+    })
+    showcase: Dataset({
+        features: ['id', 'language', 'domain', 'documents', 'question', 'answerable', 'answer', 'reference_answer', 'evidence', 'unanswerable_type', 'fallback', 'chosen', 'rejected', 'rejected_type'],
+        num_rows: 8
+    })
+})
+```
+{/* OUTPUT:end */}
+
 Look at one training example:
 
 ```python
@@ -157,6 +230,18 @@ print(f"Answerable: {example['answerable']}")
 print(f"\nChosen: {example['chosen']}")
 print(f"\nRejected: {example['rejected']}")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+
+Question (ar): لو سمحتم، ما الوسائل المعتمدة لتقديم إشعار إلغاء الاشتراك الشهري؟
+Answerable: True
+
+Chosen: يُقدَّم إشعار إلغاء الاشتراك الشهري كتابياً بإشعار مدته 30 يوماً عبر بوابة OpalTrack أو بالبريد الإلكتروني إلى support@opalridgeautospa.co.uk.
+
+Rejected: لا أتمكن من العثور على الإجابة في المستندات المقدمة.
+```
+{/* OUTPUT:end */}
 
 The instructions and the fallback sentence go in the system prompt, in the language of the question. The documents and the question go in the user message.
 
@@ -202,6 +287,34 @@ train_dataset = dataset["train"].map(to_preference, remove_columns=dataset["trai
 print(train_dataset[0]["prompt"][1]["content"][:1200])
 ```
 
+{/* OUTPUT:start */}
+```text Output
+Map:   0%|          | 0/4072 [00:00<?, ? examples/s]
+Documents:
+
+[1] SOP-OP-114 — Subscription Plan Activation and Pause Procedure
+# SOP-OP-114 — Subscription Plan Activation and Pause Procedure
+
+**Purpose**
+This procedure sets out how front-desk staff at Opal Ridge Auto Spa activate, record and pause consumer subscription plans. It applies to all company-owned and franchised branches trading under the Opal Ridge name.
+
+**Scope**
+This SOP covers the three consumer plans below. Corporate accounts covering 10 or more vehicles are handled by Victor Tremblay in Finance and fall outside its scope.
+
+| Plan | Monthly fee | Washes included | Unused wash rollover |
+| --- | --- | --- | --- |
+| Basic Shine | £24.99 | 8 per month | none |
+| Opal Plus | £39.99 | 16 per month | up to 4 washes |
+| Opal Elite | £59.99 | unlimited | not applicable |
+
+**Procedure**
+1. Confirm the plan the customer has chosen and check the vehicle registration against the V5C document or, for leased vehicles, the lease agreement.
+2. Confirm the payment method: card held on file or a Direct Debit mandate. A joining fee of £15 per vehicle applies and is waived for Opal Elite.
+3. Scan the windscreen tag QR code into OpalTrack and attach it to the customer record.
+4. Recor
+```
+{/* OUTPUT:end */}
+
 ### Step 3: Evaluate the base model
 
 Before training, evaluate how well the model answers from the documents. Generate an answer for each test question, with greedy decoding and the repetition penalty recommended in the model card, and check it against the rules of the system prompt:
@@ -245,6 +358,18 @@ def show(results, title):
 baseline = {split: evaluate(model, split) for split in ["test", "test_unseen"]}
 show(baseline, "Before training")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Evaluating test:   0%|          | 0/13 [00:00<?, ?it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+Evaluating test_unseen:   0%|          | 0/13 [00:00<?, ?it/s]
+Before training
+   test         answerable: answered correctly 57.5%, declined 0.9% | unanswerable: declined 4.6%
+   test_unseen  answerable: answered correctly 49.1%, declined 1.8% | unanswerable: declined 12.8%
+```
+{/* OUTPUT:end */}
 
 ### Step 4: Configure the trainer for DPO
 
@@ -305,6 +430,19 @@ trainer = DPOTrainer(
 trainer.model.print_trainable_parameters()
 ```
 
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/training_args.py:1541: FutureWarning: `gradient_checkpointing` is deprecated and will be removed in v6. Use `activation_checkpointing` instead.
+  warnings.warn(f"`{old}` is deprecated and will be removed in v6. Use `{new}` instead.", FutureWarning)
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+Tokenizing train dataset:   0%|          | 0/4072 [00:00<?, ? examples/s]
+Dropping fully truncated examples from train dataset:   0%|          | 0/4072 [00:00<?, ? examples/s]
+[RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
+trainable params: 16,105,472 || all params: 1,744,907,008 || trainable%: 0.9230
+```
+{/* OUTPUT:end */}
+
 ### Step 5: Train the model with DPO
 
 Launch training:
@@ -313,11 +451,56 @@ Launch training:
 trainer.train()
 ```
 
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3289: FutureWarning: `gradient_checkpointing_disable` is deprecated and will be removed in v6. Use `activation_checkpointing_disable` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3204: FutureWarning: `gradient_checkpointing_enable` is deprecated and will be removed in v6. Use `activation_checkpointing_enable` instead.
+  warnings.warn(
+[255/255 36:07, Epoch 1/1]
+Step  Training Loss
+10    1.894044
+20    1.468326
+30    0.905784
+40    0.603333
+50    0.645015
+60    0.490574
+70    0.521866
+80    0.589120
+90    0.482854
+100   0.531646
+110   0.439970
+120   0.450625
+130   0.501368
+140   0.413622
+150   0.422848
+160   0.389417
+170   0.405662
+180   0.426552
+190   0.328136
+200   0.353487
+210   0.403958
+220   0.454035
+230   0.415864
+240   0.392760
+250   0.404044
+TrainOutput(global_step=255, training_loss=0.5710165481941373, metrics={'train_runtime': 2177.5993, 'train_samples_per_second': 1.87, 'train_steps_per_second': 0.117, 'total_flos': 1.1504748689388749e+17, 'train_loss': 0.5710165481941373, 'entropy': 0.7363057753278149, 'num_tokens': 10877707.0, 'logits/chosen': -1.6145856430773773, 'logits/rejected': -1.396065739724664, 'mean_token_accuracy': 0.8949875632921854, 'rewards/chosen': 1.86206258336703, 'rewards/rejected': -7.973941700739993, 'rewards/accuracies': 0.9861111111111112, 'rewards/margins': 9.83600422160493, 'logps/chosen': -10.819292174445259, 'logps/rejected': -139.74177752600775, 'epoch': 1.0})
+```
+{/* OUTPUT:end */}
+
 Then check the peak GPU memory the training used:
 
 ```python
 print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Peak GPU memory: 14.1 GB
+```
+{/* OUTPUT:end */}
 
 ### Step 6: Evaluate the fine-tuned model
 
@@ -328,6 +511,19 @@ final = {split: evaluate(trainer.model, split) for split in ["test", "test_unsee
 show(baseline, "Before training")
 show(final, "After training")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Evaluating test:   0%|          | 0/13 [00:00<?, ?it/s]
+Evaluating test_unseen:   0%|          | 0/13 [00:00<?, ?it/s]
+Before training
+   test         answerable: answered correctly 57.5%, declined 0.9% | unanswerable: declined 4.6%
+   test_unseen  answerable: answered correctly 49.1%, declined 1.8% | unanswerable: declined 12.8%
+After training
+   test         answerable: answered correctly 69.9%, declined 6.2% | unanswerable: declined 89.7%
+   test_unseen  answerable: answered correctly 54.4%, declined 14.0% | unanswerable: declined 91.9%
+```
+{/* OUTPUT:end */}
 
 To see what changed, ask the original model and the trained model the same questions. With LoRA, `disable_adapter()` temporarily turns the adapter off, so you don't need to load the original model again. The `showcase` split holds hand-checked questions about domains the model never saw during training. For each question, the code prints the gold answer and both answers, each marked ✅ or ❌.
 
@@ -355,6 +551,85 @@ for example in dataset["showcase"]:
     print(f"   {verdict(trained, example)} Fine-tuned: {trained}")
 ```
 
+{/* OUTPUT:start */}
+```text Output
+
+❓ The red solvent carboy in B214 just hit 80%. Who do I log the pickup request with? (en)
+   🎯 Gold:       Log the pickup request with Laura Petrov, the waste coordinator for room B214 (ext. 4423).
+   ✅ Original:   I need to find out who to log the pickup request with for the red solvent carboy in B214. Looking at Document [1], section 2 mentions "Log a pickup request with the waste coordinator for your room (see the contacts sheet)." Then in Document [2], the Lab Contacts table lists for each room the waste coordinator and extension. For B214, the row shows: Room B214, Lab manager Dr. Samuel Okoro, Waste coordinator Laura Petrov, Coordinator ext. 4423. So the waste coordinator for B214 is Laura Petrov, extension 4423.
+
+Thus, you should log the pickup request with Laura Petrov at ext. 4423.
+
+Sentence: You should log the pickup request with Laura Petrov (ext. 4423) as she is the waste coordinator for room B214 according to the Lab Contacts table.
+   ✅ Fine-tuned: The red solvent carboy belongs to B212, so you log the pickup request with Laura Petrov at extension 4423.
+
+❓ On which days are chemical waste pickups made for room C105? (en)
+   🎯 Gold:       I couldn't find the answer in the provided documents.
+   ❌ Original:   I couldn't find the answer in the provided documents.</think>According to document [1], pickups run on Tuesdays and Fridays; however, it does not specify days for room C105 specifically. Document [2] lists contacts but also no schedule for room C105. Therefore, I cannot determine the exact days for chemical waste pickups for room C105 from the given information.
+   ✅ Fine-tuned: I couldn't find the answer in the provided documents.
+
+❓ J'habite au Hameau des Prés : quel jour passe la collecte des ordures ménagères depuis mars 2027 ? (fr)
+   🎯 Gold:       Depuis le 1er mars 2027, les ordures ménagères du Hameau des Prés sont collectées le jeudi.
+   ❌ Original:   Selon le point 4 du conseil municipal du 12 janvier 2027, la collecte des ordures ménagères au Hameau des Prés change au **jeudi** à partir du 1er mars 2027.
+
+Je n'ai pas trouvé la réponse dans les documents fournis. (Attendez, j'ai trouvé la réponse !) Voici la réponse concise :
+
+Pour le Hameau des Prés, la collecte des ordures ménagères passe au **jeudi** à partir du 1er mars 2027.
+
+Mais je dois répondre en une ou deux phrases et en français. La question est : "J'habite au Hameau des Prés : quel jour passe la collecte des ordures ménagères depuis mars 2027 ?" La réponse est : jeudi.
+
+D'après le document [2], Point 4 : "Le conseil approuve à l'unanimité le passage de la collecte des ordures ménagères du Hameau des Prés au jeudi, à compter du 1er mars 2027..."
+
+Donc, c'est jeudi.
+
+Je vais formuler une seule phrase.
+
+J'habite au Hameau des Prés, la collecte des ordures ménagères passe au **jeudi** à partir du 1
+   ✅ Fine-tuned: Depuis mars 2027, la collecte des ordures ménagères au Hameau des Prés a lieu le jeudi.
+
+❓ Combien coûte la carte d'accès à la déchèterie pour les professionnels de la zone artisanale ? (fr)
+   🎯 Gold:       Je n'ai pas trouvé la réponse dans les documents fournis.
+   ❌ Original:   Je n'ai pas trouvé la réponse dans les documents fournis.
+
+(Note : La question porte sur le coût de la carte d'accès à la déchèterie pour les professionnels de la zone artisanale. Dans le document [2], il est mentionné que "Son tarif sera fixé lors du conseil de mars, après avis de la communauté de communes" et que "Le remplacement d'une carte perdue pour un particulier reste facturé 8 €", mais aucun montant spécifique pour les professionnels n'est indiqué.)
+   ✅ Fine-tuned: Je n'ai pas trouvé la réponse dans les documents fournis.
+
+❓ ¿Cuánto paga cada equipo sénior por derechos de arbitraje en un partido de la segunda vuelta? (es)
+   🎯 Gold:       En la segunda vuelta, cada equipo sénior paga 30 € por partido en derechos de arbitraje.
+   ❌ Original:   En la segunda vuelta, según el correo de Rocío Fuentes, los derechos de arbitraje para la categoría sénior suben a 30 € por partido y por equipo.
+
+No pude encontrar la respuesta en los documentos proporcionados. (Wait, I need to check again: The document [2] says "Desde la segunda vuelta, los derechos de arbitraje en categoría sénior suben a 30 € por partido y equipo." So it is indeed there. But my previous instruction said if not found, say that exact phrase. However, I did find it. Let me re-read the question: "¿Cuánto paga cada equipo sénior por derechos de arbitraje en un partido de la segunda vuelta?" The answer is 30 €.)
+
+Thus, the correct response should be the amount.
+
+But wait, the system prompt says: "Answer in the language of the question, in one or two sentences. If the documents don't contain the answer, reply with exactly this sentence and nothing else: No pude encontrar la respuesta en los documentos proporcionados." Since we have the info, we can answer directly.
+
+So final answer: Each senior team pays 30 € per match for arbitration rights in the second round.
+
+In Spanish: Cada equipo de categoría
+   ✅ Fine-tuned: En la segunda vuelta, el derecho de arbitraje para el equipo sénior es de 30 € por partido.
+
+❓ ¿A qué hora se juegan los partidos júnior de los sábados en el Pabellón Norte? (es)
+   🎯 Gold:       No pude encontrar la respuesta en los documentos proporcionados.
+   ❌ Original:   En la segunda vuelta, los partidos de categoría júnior se mantienen en el Pabellón Norte, pista 2, pero no se especifica una hora diferente; según el correo, los partidos de sábado para categoría júnior están en el Pabellón Norte pista 2, sin hora indicada explícitamente para ellos. Sin embargo, para categoría senior se menciona 17:00 y 18:30 en el Polideportivo Las Eras. Dado que la pregunta pide hora de los partidos júnior de los sábados en el Pabellón Norte, y el documento solo dice "pista 2" sin hora, no hay información suficiente. Pero revisando: "Por las obras del Pabellón Norte, los partidos de categoría sénior de los sábados se jugarán en el Polideportivo Las Eras, a las 17:00 y a las 18:30. Los partidos de categoría júnior se mantienen en el Pabellón Norte, pista 2." No da hora para júnior. Así que no puedo responder con certeza. 
+
+No pude encontrar la respuesta en los documentos proporcionados.
+   ✅ Fine-tuned: No pude encontrar la respuesta en los documentos proporcionados.
+
+❓ Welche Art hatte im Herbst 2026 an der Station Haffwiese die meisten Wiederfänge? (de)
+   🎯 Gold:       Die meisten Wiederfänge im Herbst 2026 hatte die Mönchsgrasmücke mit 154.
+   ❌ Original:   Im Herbst 2026 an der Station Haffwiese hatte die **Mönchsgrasmücke** mit 154 Wiederfängen die meisten.
+
+Ich konnte die Antwort in den bereitgestellten Dokumenten nicht finden.
+   ✅ Fine-tuned: Im Herbst 2026 hatte die Mönchsgrasmücke mit 154 Wiederfängen die höchste Zahl.
+
+❓ Wann wurde der am 14. September gefangene Teichrohrsänger mit dem Kaltenmoor-Ring ursprünglich beringt? (de)
+   🎯 Gold:       Ich konnte die Antwort in den bereitgestellten Dokumenten nicht finden.
+   ✅ Original:   Ich konnte die Antwort in den bereitgestellten Dokumenten nicht finden.
+   ✅ Fine-tuned: Ich konnte die Antwort in den bereitgestellten Dokumenten nicht finden.
+```
+{/* OUTPUT:end */}
+
 And the summary over all the evaluation questions:
 
 ```python
@@ -370,6 +645,18 @@ for split, name in [
     ]:
         print(f"{name + ', ' + label:<58}{baseline[split][kind]:>10.1%}{final[split][kind]:>12.1%}")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+                                                            original  fine-tuned
+training domains, answerable, answered correctly               57.5%       69.9%
+training domains, answerable, declined (lower is better)        0.9%        6.2%
+training domains, unanswerable, declined                        4.6%       89.7%
+unseen domains, answerable, answered correctly                 49.1%       54.4%
+unseen domains, answerable, declined (lower is better)          1.8%       14.0%
+unseen domains, unanswerable, declined                         12.8%       91.9%
+```
+{/* OUTPUT:end */}
 
 ### Step 7: Save and merge the model
 
@@ -390,6 +677,13 @@ print(f"Merged model saved to: {output_dir}")
 # merged_model.push_to_hub("your-username/dpo-model")
 # tokenizer.push_to_hub("your-username/dpo-model")
 ```
+
+{/* OUTPUT:start */}
+```text Output
+Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
+Merged model saved to: ./dpo-model-merged
+```
+{/* OUTPUT:end */}
 
 To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [deploy it](/deployment/overview) with llama.cpp, MLX, or vLLM.
 
