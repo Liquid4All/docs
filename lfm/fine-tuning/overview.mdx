@@ -58,11 +58,11 @@ Fine-tuning updates a model's weights on examples of your task so it follows you
       <span className="ft-flow-label">Stage 3: Refine the answers</span>
       <div className="ft-flow-trio">
         <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/preference-tuning">
-          <span className="ft-flow-title">Preference tuning</span>
+          <span className="ft-flow-title">Preference optimization</span>
           <span className="ft-flow-sub">To shape style and tone</span>
         </a>
         <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/verifiable-rewards">
-          <span className="ft-flow-title">Verifiable rewards (RLVR)</span>
+          <span className="ft-flow-title">Reinforcement learning</span>
           <span className="ft-flow-sub">When answers can be checked automatically</span>
         </a>
         <a className="ft-flow-node ft-flow-step" href="/lfm/fine-tuning/techniques/antidoom">
@@ -132,8 +132,8 @@ Pick the technique that matches what you need the model to learn:
 |---|---|---|
 | [Continued pre-training (CPT)](/lfm/fine-tuning/techniques/cpt) | The model needs a new domain or language | [Raw text](/lfm/fine-tuning/datasets#continued-pre-training-datasets-cpt) |
 | [Supervised fine-tuning (SFT)](/lfm/fine-tuning/techniques/sft) | The model needs to learn a task and output format | [Prompts with expected answers](/lfm/fine-tuning/datasets#instruction-datasets-sft) |
-| [Preference tuning](/lfm/fine-tuning/techniques/preference-tuning) | You want to shape style, tone, or specific behaviors (e.g., DPO) | [Prompts with chosen and rejected answers](/lfm/fine-tuning/datasets#preference-datasets-dpo) |
-| [Verifiable rewards (RLVR)](/lfm/fine-tuning/techniques/verifiable-rewards) | You can score answers automatically (trained with TRL's GRPO trainer) | [Prompts and a reward function](/lfm/fine-tuning/datasets#prompt-only-datasets-grpo) |
+| [Preference optimization](/lfm/fine-tuning/techniques/preference-tuning) | You want to shape style, tone, or specific behaviors (e.g., DPO) | [Prompts with chosen and rejected answers](/lfm/fine-tuning/datasets#preference-datasets-dpo) |
+| [Reinforcement learning](/lfm/fine-tuning/techniques/verifiable-rewards) | You can score answers automatically (trained with TRL's GRPO trainer) | [Prompts and a reward function](/lfm/fine-tuning/datasets#prompt-only-datasets-grpo) |
 | [Antidoom](/lfm/fine-tuning/techniques/antidoom) | A reasoning model repeats itself until the context runs out | Prompts (builds preference pairs from model outputs) |
 
 ### Prepare and format the training data
@@ -208,10 +208,10 @@ Pick the guide for your model type and technique. Each guide comes with a ready-
       <td><a href="/lfm/fine-tuning/techniques/sft">Supervised fine-tuning (SFT)</a></td>
     </tr>
     <tr>
-      <td><a href="/lfm/fine-tuning/techniques/preference-tuning">Preference tuning</a></td>
+      <td><a href="/lfm/fine-tuning/techniques/preference-tuning">Preference optimization</a></td>
     </tr>
     <tr>
-      <td><a href="/lfm/fine-tuning/techniques/verifiable-rewards">Verifiable rewards (RLVR)</a></td>
+      <td><a href="/lfm/fine-tuning/techniques/verifiable-rewards">Reinforcement learning</a></td>
     </tr>
     <tr>
       <td><a href="/lfm/fine-tuning/techniques/antidoom">Antidoom</a></td>
@@ -221,7 +221,7 @@ Pick the guide for your model type and technique. Each guide comes with a ready-
       <td><a href="/lfm/fine-tuning/model-type/vision-sft">Supervised fine-tuning (SFT)</a></td>
     </tr>
     <tr>
-      <td><a href="/lfm/fine-tuning/model-type/vision-rlvr">Verifiable rewards (RLVR)</a></td>
+      <td><a href="/lfm/fine-tuning/model-type/vision-rlvr">Reinforcement learning</a></td>
     </tr>
     <tr>
       <td rowSpan={2}><strong>Audio</strong></td>
