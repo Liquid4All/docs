@@ -5,6 +5,8 @@ description: "How the Liquid API is billed: trial credit, pay-as-you-go by card,
 
 Usage of the Liquid API is billed per organization, by the token. You manage everything on the [Billing](https://console.liquid.ai/dashboard/billing) page of Liquid Console. Only organization admins can change billing; every member can see the status, credit, and invoices.
 
+The page has four tabs. **Config** holds your billing settings and balances, and is what the rest of this guide refers to unless it names another tab. **Invoices**, **Usage**, and **Commits and credits** show what you were billed, what you used, and how your credit was drawn down. Your **billing type** (Pay as you go, Invoice, or Unlimited) is shown under the page title.
+
 ## How billing works
 
 | | |
@@ -27,7 +29,7 @@ When the trial credit runs out or expires, requests are paused until you add a c
 Add a card with **Add card** on the Billing page. From then on:
 
 - Your card is charged each time your unbilled usage reaches the **billing threshold** ($20 by default), and once at the end of each month for whatever is left.
-- Each charge has a receipt and an invoice, emailed to your billing email and listed under **Billing activity**.
+- Each charge has a receipt and an invoice, emailed to your billing email and listed on the **Invoices** tab.
 - Any credit you have is used first. Your card is only charged for usage beyond it.
 
 The **This period** panel shows your estimated charges so far this month, after credits and any discount.
@@ -104,9 +106,9 @@ For volume pricing or a contract, [contact us](https://www.liquid.ai/connect).
 ## Invoices, receipts, and billing details
 
 - **Billing email.** Receipts and invoices go to the billing email shown in the **Status** panel. Admins can change it there.
-- **Invoices.** **Billing activity** lists this period's estimate and every past invoice. Expand a row for the breakdown by model, and use **View invoice** or **View receipt** to open or download it.
+- **Invoices.** The **Invoices** tab lists this period's estimate and every past invoice. Expand a row for the breakdown by model, and use **View invoice** or **View receipt** to open or download it.
 - **Tax ID and billing address.** **Manage billing** opens the billing portal, where you add a tax ID or billing address to your invoices and replace or remove your card.
-- **Usage.** **Billing activity** also shows usage and credit over time. The [Requests](https://console.liquid.ai/dashboard/requests) page lists individual requests with their token counts.
+- **Usage.** The **Usage** and **Commits and credits** tabs show usage and credit over time. The [Requests](https://console.liquid.ai/dashboard/requests) page lists individual requests with their token counts.
 
 ## When requests are paused
 
@@ -117,7 +119,7 @@ When your organization can't be served, the API returns `402` with `type: "insuf
 | No card on file | Credit is used up or expired, and there is no card. | Add a card, or get more credit. |
 | Payment failed | A charge to your card failed. | Replace the card. The failed charge is retried and requests resume once it is paid. |
 | Monthly limit reached | This month's usage reached your auto-reload monthly maximum with **Stop API requests** on. | Raise the maximum, turn the option off, or wait for the next month. |
-| Invoice overdue | An invoice is more than 30 days past its due date. | Pay the invoice from its email or from **Billing activity**. |
+| Invoice overdue | An invoice is more than 30 days past its due date. | Pay the invoice from its email or from the **Invoices** tab. |
 | On hold | Liquid AI has paused the organization. | [Contact us](https://www.liquid.ai/connect). |
 
 Changes take effect within a few seconds. See [Error codes](/api/reference/error-codes) for the response format.
