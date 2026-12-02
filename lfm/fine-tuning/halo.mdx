@@ -72,7 +72,7 @@ Halo runs in a container on Hopper or Blackwell GPUs.
 
 This quickstart runs SFT on LFM2.5-8B-A1B across two GPUs. For the dataset formats, see [SFT](/lfm/fine-tuning/datasets#instruction-datasets-sft) and [GRPO](/lfm/fine-tuning/datasets#prompt-only-datasets-grpo) in Data preparation.
 
-1. Configure the run. Save the following as `sft.yaml` and replace the placeholder values. Keep the chat template fields as they are.
+1. Configure the run. Save the following as `sft.yaml` and replace the placeholder values. Keep the chat template fields as they are: they match the LFM chat template, so completion masking trains only the assistant turns. Two settings are specific to LFM MoE models: `moe_balancing: bias_update` is required because LFM2 models have no router auxiliary loss, and `expert_parallel_size` must divide the number of routed experts evenly (32 for LFM2.5-8B-A1B).
 
    ```yaml
    model_name_or_path: LiquidAI/LFM2.5-8B-A1B
@@ -176,14 +176,6 @@ This quickstart runs SFT on LFM2.5-8B-A1B across two GPUs. For the dataset forma
    halo launch sft sft.yaml -n 2
    ```
 
-## LFM-specific settings
-
-* **`expert_parallel_size`**: must divide the model's routed expert count evenly. LFM2.5-8B-A1B has 32 routed experts, so EP2 places 16 on each GPU.
-* **`moe_balancing: bias_update`**: required for LFM2 models. They have no router auxiliary loss, so Halo updates the expert-selection bias instead.
-* **`fp32_router: true`**: keeps routing decisions in fp32 while experts stay in bf16, which is the cheaper half of full-precision MoE training.
-* **Chat template**: LFM2 uses a ChatML-style template. Keep `assistant_message_template` aligned with it, so completion masking trains only the assistant turns.
-* **LoRA**: the LoRA target modules in the quickstart cover text attention only. Full fine-tuning uses a much lower learning rate (`5.0e-06`) than LoRA (`1.0e-04`). For how to choose between LoRA, QLoRA, and full fine-tuning, see [Choose the technique](/lfm/fine-tuning/overview#choose-the-technique).
-
 ## Export
 
 With `save_sharded_ep: false`, Halo gathers the fused expert weights into a single standard Hugging Face checkpoint when it saves, so the result loads with `from_pretrained`. Set it to `true` only if you intend to resume training at the same EP size. From the saved checkpoint, see [Export and deploy](/lfm/fine-tuning/overview#step-4-export-and-deploy) to convert it for your runtime.
@@ -194,19 +186,19 @@ Ready-to-run Halo notebooks in the [Liquid AI Cookbook](https://github.com/Liqui
 
 <CardGroup cols={2}>
 
-<Card title="SFT (text)" icon="comment" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_moe_with_halo.ipynb">
+<Card title="SFT (text)" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_moe_with_halo.ipynb">
   <Badge shape="pill" color="blue">LFM2.5</Badge>
 
   Build a chat assistant across two GPUs (UltraChat).
 </Card>
 
-<Card title="SFT (vision)" icon="eye" iconType="light" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_vision_language_model_with_halo.ipynb">
+<Card title="SFT (vision)" href="https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_vision_language_model_with_halo.ipynb">
   <Badge shape="pill" color="blue">LFM2.5</Badge>
 
   Detect protective equipment in images (CPPE-5).
 </Card>
 
-<Card title="SFT and RLVR (text)" icon="comment" iconType="light" href="https://github.com/whitecircle/halo/blob/main/human-docs/cookbooks/halo-lfm2-moe-cookbook.md">
+<Card title="SFT and RLVR (text)" href="https://github.com/whitecircle/halo/blob/main/human-docs/cookbooks/halo-lfm2-moe-cookbook.md">
   <Badge shape="pill" color="blue">LFM2.5</Badge>
 
   Scale MoE training to four or eight GPUs, then run GRPO.

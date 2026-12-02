@@ -126,6 +126,8 @@ run_config(job)
 
 <Accordion title="Fine-tuning with evals">
 
+  Eval data uses the same `messages` format as training data. For generation metrics such as `short_answer`, the final assistant turn is the reference answer.
+
   ```python
   from liquid_finetune import run_config
   from liquid_finetune.config import (
@@ -214,12 +216,6 @@ run_config(job)
 </Tab>
 
 </Tabs>
-
-## LFM-specific settings
-
-- **Model**: start with [LFM3-1.7B](/lfm/models/lfm3-1.7b) for general text adaptation. Run the tested LoRA smoke test in [TRL](/lfm/fine-tuning/trl) first, then check Liquid Finetune's current configs and architecture support before moving a run into its managed workflow. The existing LFM2.5 configs remain useful for their tested workflows; copying a model ID alone doesn't verify a new training path.
-- **LoRA or full fine-tuning**: the `DEFAULT_LORA` preset in the examples trains a LoRA adapter. For how to choose between LoRA, QLoRA, and full fine-tuning, see [Choose the technique](/lfm/fine-tuning/overview#choose-the-technique).
-- **Data**: Liquid Finetune validates dataset formats, including tool-calling data and image roots for vision models. Evaluation data uses the same messages format as training data. For generation metrics such as `short_answer`, the final assistant turn is the ground truth. For the formats, see [Data preparation](/lfm/fine-tuning/datasets).
 
 ## Export
 
