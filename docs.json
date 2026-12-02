@@ -258,6 +258,7 @@
                 "icon": {"name": "server", "style": "light"},
                 "pages": [
                   "api/guides/batch",
+                  "api/guides/billing",
                   "api/guides/your-data"
                 ],
                 "expanded": false

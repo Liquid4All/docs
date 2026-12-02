@@ -5,6 +5,7 @@
 active:
   - /api/guides/audio
   - /api/guides/batch
+  - /api/guides/billing
   - /api/guides/decisions
   - /api/guides/text-generation
   - /api/guides/vision
