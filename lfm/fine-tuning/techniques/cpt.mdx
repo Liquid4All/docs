@@ -11,9 +11,9 @@ description: "Fine-tune LFM models on raw text from a new domain with continued 
   </a>
 </div>
 
-**Continued pre-training (CPT)** extends a model's pre-training on your own unlabeled text, to teach it the vocabulary, style, and knowledge of a domain. **Use CPT when** the model lacks the language or domain of your task, such as a new language, or the vocabulary of a specialized field like law or medicine. [Supervised fine-tuning](/lfm/fine-tuning/techniques/sft) can't fill that gap: it shapes how the model uses its knowledge, but adds little of it.
+**Continued pre-training (CPT)** extends a model's pre-training on your own unlabeled text, to teach it the vocabulary, style, and knowledge of a domain. **Use CPT when** the model lacks the language or domain of your task, such as a new language, or the vocabulary of a specialized field like law or medicine.
 
-Don't use CPT when the model already knows the domain and only needs to learn a task or format: SFT is enough. To find out, measure the gap first: perplexity on held-out text from your domain shows how well the model already predicts it. CPT teaches knowledge but not how to answer, so you usually run SFT after it.
+Don't use CPT when the model already knows the domain and only needs to learn a task or format. To find out, measure the gap first: perplexity on held-out text from your domain shows how well the model already predicts it. CPT teaches the model knowledge, not how to answer.
 
 ## How continued pre-training works
 
@@ -36,22 +36,23 @@ A model gets most of its knowledge in pre-training, from trillions of tokens of 
 
 How much text you need depends on how much the model already knows. Adapting to the vocabulary of a field takes far less text than teaching a language the model has barely seen, which can take billions of tokens. CPT also shifts the model toward your corpus, and can weaken skills the corpus doesn't cover, such as instruction following or other languages.
 
-## Fine-tune LFM with CPT
+## Fine-tune LFM3 with CPT
 
-This guide trains a model on Turkish Wikipedia, a language the model doesn't officially support. It trains with [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-the-technique), and measures perplexity on held-out articles and on out-of-distribution web pages, and runs a Turkish grammar test, before and after training.
+This guide trains a model on Turkish Wikipedia, a language the model doesn't officially support. It trains with [TRL](https://github.com/huggingface/trl) and LoRA, and measures perplexity on held-out articles and on out-of-distribution web pages, and runs a Turkish grammar test, before and after training.
 
-The guide continues training the post-trained model, which keeps its chat abilities for the instruction tuning that usually follows CPT. For large CPT runs, consider starting from the base checkpoint instead. To keep skills your corpus doesn't cover, mix in some general text, or merge the CPT model with the original post-trained model, which can bring back general skills while keeping most of the new ones.
+To keep skills your corpus doesn't cover, mix in some general text, or merge the CPT model with the original post-trained model, which can bring back general skills while keeping most of the new ones.
 
-### Preparation
+### Prerequisites
+
+- **GPU runtime**: in Colab, select a GPU in **Runtime** > **Change runtime type**. A free T4 is enough, or any GPU with at least 16 GB of memory.
+- **Hugging Face account (optional)**: only needed to push the fine-tuned model to the Hugging Face Hub in Step 7.
+
+### Installation & Setup
 
 Install the libraries, pinned to the versions this guide was tested with. Transformers supports LFM3 natively from version 5.23.0.
 
 ```python
-%pip install -qqq --progress-bar off \
-    "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" \
-    "trl==1.16.0" "transformers==5.24.1" "peft==0.21.2" \
-    "accelerate==1.15.0" "datasets==5.1.0" "huggingface-hub==2.3.0" \
-    "tokenizers==0.23.3" "safetensors==0.8.0"
+%pip install -qqq "transformers==5.24.1" "trl==1.16.0" "peft==0.21.2" "accelerate==1.15.0" "datasets==5.1.0" "bitsandbytes==0.50.2" "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" "huggingface-hub==2.3.0" "tokenizers==0.23.3" "safetensors==0.8.0"
 ```
 
 ```python
@@ -66,50 +67,42 @@ print(f"Transformers version: {transformers.__version__}")
 print(f"TRL version: {trl.__version__}")
 print(f"PEFT version: {peft.__version__}")
 
-# The model is released in bfloat16. GPUs without bfloat16 support,
-# like the T4, load it in float16 instead: the conversion is exact
-# for almost every weight, and the LoRA adapters train in float32
-# either way.
+# This model is released in bfloat16. GPUs without bfloat16 support, like the T4, load it in float16 instead:
+# the conversion is exact for almost every weight, and the LoRA adapters train in float32 either way.
 use_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
 dtype = torch.bfloat16 if use_bf16 else torch.float16
 print(f"Precision: {dtype}")
 ```
 
-<Note>
-  **Hardware**: the code runs on a free Colab T4 GPU, or any GPU with at least 16 GB of memory. GPUs without bfloat16 support, like the T4, train in float16. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
-  {/* TODO: add the peak GPU memory printed by the training cell once the notebook has run. */}
-</Note>
-
 ### Step 1: Load the model
 
-Load the model and its tokenizer.
+Load the model and its tokenizer. This guide continues training the post-trained model, which keeps its chat abilities for the instruction tuning that usually follows CPT. For large CPT runs, consider starting from the base checkpoint instead.
 
 ```python
-from transformers import (
-    AutoModelForCausalLM,
-    AutoTokenizer,
-    BitsAndBytesConfig,
-)
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
-model_id = "LiquidAI/LFM3-1.7B"
+model_id = "LiquidAI/LFM3-1.7B"  # "LiquidAI/LFM3-1.7B-Base"
 
-tokenizer = AutoTokenizer.from_pretrained(model_id)
+# Load the model and tokenizer
 model = AutoModelForCausalLM.from_pretrained(
     model_id,
     dtype=dtype,
-    device_map="auto",
-    # QLoRA: load the frozen weights in 4-bit (needs bitsandbytes)
-    # quantization_config=BitsAndBytesConfig(load_in_4bit=True),
+    device_map="cuda",  # load the weights onto the GPU
+    # quantization_config=BitsAndBytesConfig(load_in_4bit=True),  # for QLoRA
 )
+
+tokenizer = AutoTokenizer.from_pretrained(model_id)
+
+print(f"Parameters: {model.num_parameters():,}")
 ```
 
 ### Step 2: Prepare and format the dataset for CPT
 
-For the raw text format CPT uses and how to build your own corpus, see [Continued pre-training datasets](/lfm/fine-tuning/datasets#continued-pre-training-datasets-cpt).
+Load the [wikimedia/wikipedia](https://huggingface.co/datasets/wikimedia/wikipedia) dataset, with 3,000 Turkish articles for training and 100 for evaluation, and the [HuggingFaceFW/fineweb-2](https://huggingface.co/datasets/HuggingFaceFW/fineweb-2) dataset, with 100 Turkish web pages for an out-of-distribution evaluation.
 
-[Wikipedia](https://huggingface.co/datasets/wikimedia/wikipedia) has one subset per language, and the Turkish one alone has more than 500,000 articles. The code streams it, so that only the articles it uses are downloaded: 3,000 for training and 100 for evaluation. To check that the model learns Turkish and not just the style of Wikipedia, the evaluation also uses 100 Turkish web pages from [FineWeb-2](https://huggingface.co/datasets/HuggingFaceFW/fineweb-2) (news, forums, shops), which the model never sees during training.
+Wikipedia has one subset per language, and the Turkish one alone has more than 500,000 articles. The code streams it, so that only the articles it uses are downloaded. To check that the model learns Turkish and not just the style of Wikipedia, the evaluation also uses the FineWeb-2 web pages (news, forums, shops), which the model never sees during training.
 
-Each article becomes one `text` example, which is the format TRL expects for plain language modeling. The end-of-sequence token at the end of each article teaches the model where documents end. CPT trains on raw text, so it doesn't use the chat template; see [Before you train](/lfm/fine-tuning/datasets#before-you-train). For your own corpus, count tokens, not rows: this guide trains on 3,000 articles. See [How much data](/lfm/fine-tuning/datasets#how-much-data).
+For more information on dataset formatting, refer to the [Dataset guide](/lfm/fine-tuning/datasets).
 
 ```python
 from datasets import Dataset, load_dataset
@@ -117,46 +110,39 @@ from datasets import Dataset, load_dataset
 dataset_id = "wikimedia/wikipedia"
 ood_dataset_id = "HuggingFaceFW/fineweb-2"
 
-stream = load_dataset(
-    dataset_id,
-    "20231101.tr",
-    split="train",
-    streaming=True,
-).shuffle(seed=42, buffer_size=10_000)
+stream = load_dataset(dataset_id, "20231101.tr", split="train", streaming=True).shuffle(seed=42, buffer_size=10_000)
 
+# Out-of-distribution check: Turkish web pages (news, forums, shops), a different register from Wikipedia
+web = load_dataset(ood_dataset_id, name="tur_Latn", split="test", streaming=True)
+```
+
+The end-of-sequence token at the end of each article teaches the model where documents end.
+
+Convert each article to one `text` example, the format TRL expects for plain language modeling:
+
+```json
+{
+  "text": "<article title>\n\n<article text><end-of-sequence token>"
+}
+```
+
+```python
 def to_text(article):
-    text = f"{article['title']}\n\n{article['text']}"
-    return {"text": text + tokenizer.eos_token}
+    return {"text": f"{article['title']}\n\n{article['text']}{tokenizer.eos_token}"}
 
 # Skip stub articles, which are mostly lists and templates
-articles = (
-    to_text(article)
-    for article in stream
-    if len(article["text"]) > 2_000
-)
+articles = (to_text(article) for article in stream if len(article["text"]) > 2_000)
 # Pull held-out eval and train splits sequentially (no overlap)
 eval_dataset = Dataset.from_list([next(articles) for _ in range(100)])
-train_dataset = Dataset.from_list(
-    [next(articles) for _ in range(3_000)]
-)
+train_dataset = Dataset.from_list([next(articles) for _ in range(3_000)])
 
-# Out-of-distribution check: Turkish web pages (news, forums,
-# shops), a different register from Wikipedia
-web = load_dataset(
-    ood_dataset_id,
-    name="tur_Latn",
-    split="test",
-    streaming=True,
-)
-ood_dataset = Dataset.from_list(
-    [
-        {"text": page["text"] + tokenizer.eos_token}
-        for page in web.take(100)
-    ]
-)
+ood_dataset = Dataset.from_list([{"text": page["text"] + tokenizer.eos_token} for page in web.take(100)])
+```
 
-train_ids = tokenizer(list(train_dataset["text"]))["input_ids"]
-n_tokens = sum(len(ids) for ids in train_ids)
+Count the training tokens and look at one training example:
+
+```python
+n_tokens = sum(len(ids) for ids in tokenizer(list(train_dataset["text"]))["input_ids"])
 print(f"Train articles: {len(train_dataset)}")
 print(f"Train tokens: {n_tokens / 1e6:.1f}M")
 print(f"Eval articles: {len(eval_dataset)}")
@@ -166,39 +152,40 @@ print(f"\nSample:\n{train_dataset[0]['text'][:500]}")
 
 ### Step 3: Evaluate the base model
 
-Perplexity shows whether the model predicts Turkish text better. To check that it learned Turkish grammar, and not just the vocabulary of Wikipedia, this step uses [TurBLiMP](https://huggingface.co/datasets/juletxara/turblimp), a benchmark of minimal pairs: two sentences that differ in one detail, where only one is grammatical. A model "passes" a pair when it gives a higher probability to the grammatical sentence. The pairs cover 16 phenomena (agreement, binding, word order, and more), and none of them come from Wikipedia.
+Before training, evaluate how well the model predicts Turkish text. Perplexity is the exponential of the average loss per token: lower means the model predicts the held-out text better. Measure it on the held-out Wikipedia articles and the web pages, packed into 2,048-token sequences like the training data:
 
-The test uses 100 pairs per phenomenon and scores the model before training. The perplexity baseline comes in Step 4, because it uses the trainer's evaluation loop.
+```python
+@torch.no_grad()
+def perplexity(model, dataset, max_length=2048, batch_size=2):
+    """Perplexity on the texts, packed into fixed-length sequences."""
+    model.eval()
+    ids = tokenizer(list(dataset["text"]))["input_ids"]
+    tokens = torch.tensor([t for seq in ids for t in seq])
+    n_rows = len(tokens) // max_length
+    rows = tokens[:n_rows * max_length].view(n_rows, max_length)
+    total_loss = 0.0
+    for i in range(0, n_rows, batch_size):
+        batch = rows[i:i + batch_size].to(model.device)
+        outputs = model(input_ids=batch, labels=batch, use_cache=False)
+        total_loss += outputs.loss.item() * len(batch)
+    return math.exp(total_loss / n_rows)
+
+baseline_ppl = perplexity(model, eval_dataset)
+baseline_ood_ppl = perplexity(model, ood_dataset)
+print("Perplexity before training:")
+print(f"   Wikipedia: {baseline_ppl:.2f}")
+print(f"   web pages: {baseline_ood_ppl:.2f}")
+```
+
+To check that the model learns Turkish grammar, and not just the vocabulary of Wikipedia, this step also uses [TurBLiMP](https://huggingface.co/datasets/juletxara/turblimp), a benchmark of minimal pairs: two sentences that differ in one detail, where only one is grammatical. A model "passes" a pair when it gives a higher probability to the grammatical sentence. The pairs cover 16 phenomena (agreement, binding, word order, and more), and none of them come from Wikipedia.
+
+The test uses 100 pairs per phenomenon and scores the model before training.
 
 ```python
 from datasets import concatenate_datasets
 
-phenomena = [
-    "anaphor_agreement",
-    "argument_structure_ditransitive",
-    "argument_structure_transitive",
-    "binding",
-    "determiners",
-    "ellipsis",
-    "irregular_forms",
-    "island_effects",
-    "nominalization",
-    "npi_licensing",
-    "passives",
-    "quantifiers",
-    "relative_clauses",
-    "scrambling",
-    "subject_agreement",
-    "suspended_affixation",
-]
-pairs = concatenate_datasets(
-    [
-        load_dataset("juletxara/turblimp", p, split="train")
-        .shuffle(seed=0)
-        .select(range(100))
-        for p in phenomena
-    ]
-)
+phenomena = ["anaphor_agreement", "argument_structure_ditransitive", "argument_structure_transitive", "binding", "determiners", "ellipsis", "irregular_forms", "island_effects", "nominalization", "npi_licensing", "passives", "quantifiers", "relative_clauses", "scrambling", "subject_agreement", "suspended_affixation"]
+pairs = concatenate_datasets([load_dataset("juletxara/turblimp", p, split="train").shuffle(seed=0).select(range(100)) for p in phenomena])
 
 @torch.no_grad()
 def sentence_logprobs(model, sentences, batch_size=64):
@@ -207,49 +194,30 @@ def sentence_logprobs(model, sentences, batch_size=64):
     tokenizer.padding_side = "right"
     scores = []
     for i in range(0, len(sentences), batch_size):
-        end = i + batch_size
-        batch = sentences[i:end]
-        inputs = tokenizer(
-            [tokenizer.bos_token + s for s in batch],
-            return_tensors="pt",
-            padding=True,
-            add_special_tokens=False,
-        ).to(model.device)
+        inputs = tokenizer([tokenizer.bos_token + s for s in sentences[i:i + batch_size]], return_tensors="pt", padding=True, add_special_tokens=False).to(model.device)
         logits = model(**inputs, use_cache=False).logits.float()
-        # Log-probability of each actual next token
-        logprobs = torch.log_softmax(logits[:, :-1], dim=-1)
-        targets = inputs["input_ids"][:, 1:, None]
-        token_logprobs = logprobs.gather(-1, targets)[..., 0]
-        # Sum over the real tokens, without the padding
-        mask = inputs["attention_mask"][:, 1:]
-        scores += (token_logprobs * mask).sum(-1).tolist()
+        token_logprobs = torch.log_softmax(logits[:, :-1], dim=-1).gather(-1, inputs["input_ids"][:, 1:, None])[..., 0]
+        scores += (token_logprobs * inputs["attention_mask"][:, 1:]).sum(-1).tolist()
     return scores
 
 def grammar_test(model):
-    """Per pair, whether the model prefers the grammatical one."""
+    """For each pair, whether the model prefers the grammatical sentence."""
     good = sentence_logprobs(model, list(pairs["sentence_good"]))
     bad = sentence_logprobs(model, list(pairs["sentence_bad"]))
     return [g > b for g, b in zip(good, bad)]
 
 def by_phenomenon(passed):
-    """Accuracy per linguistic phenomenon."""
-    labels = pairs["linguistic_phenomenon"]
-    scores = {}
-    for p in sorted(set(labels)):
-        results = [ok for ok, q in zip(passed, labels) if q == p]
-        scores[p] = sum(results) / len(results)
-    return scores
+    return {p: sum(ok for ok, q in zip(passed, pairs["linguistic_phenomenon"]) if q == p) / sum(q == p for q in pairs["linguistic_phenomenon"]) for p in sorted(set(pairs["linguistic_phenomenon"]))}
 
 original_passed = grammar_test(model)
-accuracy = sum(original_passed) / len(pairs)
-print(f"TurBLiMP accuracy before training: {accuracy:.1%}")
+print(f"TurBLiMP accuracy before training: {sum(original_passed) / len(pairs):.1%}")
 ```
 
-### Step 4: Train the model with CPT
-
-Training takes two steps: configure the LoRA adapter, then run `SFTTrainer` on the raw text corpus (measuring perplexity before and after). To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
+### Step 4: Configure the trainer for CPT
 
 Adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`), with a higher rank than for SFT (`r=64` instead of `r=16`), because the model has more to learn than a task format.
+
+Configure the LoRA adapter, then set up `SFTTrainer` for the raw text corpus.
 
 ```python
 from peft import LoraConfig
@@ -260,45 +228,42 @@ peft_config = LoraConfig(
     lora_dropout=0.0,
     target_modules=[
         "q_proj", "k_proj", "v_proj", "o_proj",  # attention
-        "in_proj", "out_proj",  # gated short convolutions
-        "w1", "w2", "w3",  # MLP
+        "in_proj", "out_proj",                   # gated short convolutions
+        "w1", "w2", "w3",                        # MLP
     ],
     task_type="CAUSAL_LM",
 )
 ```
 
-The CPT settings that matter most:
-
-- `dataset_text_field="text"`: tells `SFTTrainer` to compute loss on every token of the raw text, like pre-training.
-- `packing=True` and `packing_strategy="wrapped"`: concatenates articles separated by the end-of-sequence token into fixed 2,048-token sequences (`max_length=2048`), so no compute is wasted on padding and long articles aren't truncated.
-- `learning_rate=2e-4` and `num_train_epochs=1`: a standard LoRA learning rate for one pass over the corpus; lower it if the loss spikes.
+With a `text` dataset, `SFTTrainer` computes the loss on every token of the raw text, like pre-training, and packing concatenates the articles into full rows, so no compute is wasted on padding.
 
 ```python
 from trl import SFTConfig, SFTTrainer
 
+# Set the configuration for CPT
 cpt_config = SFTConfig(
     output_dir="./cpt-model",
-    num_train_epochs=1,
+    num_train_epochs=1,             # one pass over the corpus
     per_device_train_batch_size=2,
-    gradient_accumulation_steps=4,  # <- 8 rows of 2,048 tokens
+    per_device_eval_batch_size=2,
+    gradient_accumulation_steps=4,  # 8 rows of 2,048 tokens
     learning_rate=2e-4,
     lr_scheduler_type="cosine",
-    warmup_steps=0.05,  # <- a float is a fraction of the total steps
-    max_length=2048,
-    packing=True,
-    packing_strategy="wrapped",
-    dataset_text_field="text",
+    warmup_steps=0.05,              # fraction of the total steps
+    max_length=2048,                # length of each packed row
+    packing=True,                   # concatenate the articles, no padding
+    packing_strategy="wrapped",     # split long articles across rows instead of truncating
+    dataset_text_field="text",      # loss on every token of the raw text
     logging_steps=10,
     eval_strategy="steps",
     eval_steps=100,
-    per_device_eval_batch_size=2,
     save_strategy="no",
     bf16=use_bf16,
-    # Float16 mixed precision with loss scaling, without bfloat16
-    fp16=not use_bf16,
+    fp16=not use_bf16,              # float16 if no bfloat16 support
     report_to="none",
 )
 
+# Define the trainer
 trainer = SFTTrainer(
     model=model,
     args=cpt_config,
@@ -307,120 +272,66 @@ trainer = SFTTrainer(
     processing_class=tokenizer,
     peft_config=peft_config,
 )
+
 trainer.model.print_trainable_parameters()
 ```
 
-Perplexity is the exponential of the average loss per token: lower means the model predicts the held-out Turkish text better. Measure it before training:
+### Step 5: Train the model with CPT
 
-```python
-baseline = trainer.evaluate()
-baseline_ood = trainer.evaluate(
-    eval_dataset=ood_dataset, metric_key_prefix="ood"
-)
-baseline_ppl = math.exp(baseline["eval_loss"])
-baseline_ood_ppl = math.exp(baseline_ood["ood_loss"])
-print("Perplexity before training:")
-print(f"   Wikipedia: {baseline_ppl:.2f}")
-print(f"   web pages: {baseline_ood_ppl:.2f}")
-```
-
-Then launch training and measure perplexity again:
+Launch training:
 
 ```python
 trainer.train()
-peak_memory = torch.cuda.max_memory_reserved() / 1e9
-print(f"Peak GPU memory: {peak_memory:.1f} GB")
+```
 
-final = trainer.evaluate()
-final_ood = trainer.evaluate(
-    eval_dataset=ood_dataset, metric_key_prefix="ood"
-)
-final_ppl = math.exp(final["eval_loss"])
-final_ood_ppl = math.exp(final_ood["ood_loss"])
+Then check the peak GPU memory the training used:
+
+```python
+print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
+```
+
+### Step 6: Evaluate the fine-tuned model
+
+Measure perplexity again with the trained model:
+
+```python
+final_ppl = perplexity(trainer.model, eval_dataset)
+final_ood_ppl = perplexity(trainer.model, ood_dataset)
 print("Perplexity before and after training:")
 print(f"   Wikipedia: {baseline_ppl:.2f} -> {final_ppl:.2f}")
 print(f"   web pages: {baseline_ood_ppl:.2f} -> {final_ood_ppl:.2f}")
 ```
 
-Every 10 steps (`logging_steps=10`), the trainer logs the training `loss` and the `mean_token_accuracy`, the share of tokens the model predicts correctly. Every 100 steps (`eval_steps=100`), it also logs the `eval_loss` on the held-out articles; its exponential is the perplexity. Both losses should fall. If the training loss keeps falling while the evaluation loss rises, the model is memorizing the training articles instead of learning the language. For the full list of logged metrics, see [Logged metrics](https://huggingface.co/docs/trl/en/sft_trainer#logged-metrics) in the TRL docs.
-
-### Step 5: Evaluate the fine-tuned model
-
-Run the grammar test again with the trained model, and look at pairs where training changed the model's choice.
-
-{/* TODO: add a before/after results table (perplexity on Wikipedia and web pages, TurBLiMP accuracy) once the notebook has run. */}
+Then run the grammar test again, and look at pairs where training changed the model's choice.
 
 ```python
 finetuned_passed = grammar_test(trainer.model)
-original_scores = by_phenomenon(original_passed)
-finetuned_scores = by_phenomenon(finetuned_passed)
+original_scores, finetuned_scores = by_phenomenon(original_passed), by_phenomenon(finetuned_passed)
 
-# Pairs the original model got wrong and the fine-tuned model
-# gets right, in the phenomena that improved most
-most_improved = sorted(
-    phenomena,
-    key=lambda p: finetuned_scores[p] - original_scores[p],
-    reverse=True,
-)[:4]
+# Pairs the original model got wrong and the fine-tuned model gets right, in the phenomena that improved most
+most_improved = sorted(phenomena, key=lambda p: finetuned_scores[p] - original_scores[p], reverse=True)[:4]
 for p in most_improved:
-    results = zip(
-        original_passed,
-        finetuned_passed,
-        pairs["linguistic_phenomenon"],
-    )
-    i = next(
-        i
-        for i, (o, f, q) in enumerate(results)
-        if q == p and not o and f
-    )
-    name = p.replace("_", " ")
-    before, after = original_scores[p], finetuned_scores[p]
-    print(f"\n{name}: {before:.0%} -> {after:.0%}")
-    print(f"   grammatical:   {pairs[i]['sentence_good']}")
-    print(f"   ungrammatical: {pairs[i]['sentence_bad']}")
-    print("   Original prefers the ungrammatical one,")
-    print("   the fine-tuned model prefers the grammatical one.")
+    i = next(i for i, (o, f, q) in enumerate(zip(original_passed, finetuned_passed, pairs["linguistic_phenomenon"])) if q == p and not o and f)
+    print(f"\n🧩 {p.replace('_', ' ')}: {original_scores[p]:.0%} -> {finetuned_scores[p]:.0%}")
+    print(f"   ✅ grammatical:   {pairs[i]['sentence_good']}")
+    print(f"   ❌ ungrammatical: {pairs[i]['sentence_bad']}")
+    print("   Original prefers the ungrammatical one, the fine-tuned model prefers the grammatical one.")
 ```
 
-Then print the summary over all metrics:
+Then print the summary over all metrics.
 
 ```python
-def row(label, before, after, fmt):
-    print(f"{label:<34}{before:>10{fmt}}{after:>12{fmt}}")
-
 print(f"{'':<34}{'original':>10}{'fine-tuned':>12}")
-row(
-    "perplexity, Wikipedia (held out)",
-    math.exp(baseline["eval_loss"]),
-    math.exp(final["eval_loss"]),
-    ".2f",
-)
-row(
-    "perplexity, web pages (OOD)",
-    math.exp(baseline_ood["ood_loss"]),
-    math.exp(final_ood["ood_loss"]),
-    ".2f",
-)
-row(
-    "TurBLiMP grammar accuracy",
-    sum(original_passed) / len(pairs),
-    sum(finetuned_passed) / len(pairs),
-    ".1%",
-)
+print(f"{'perplexity, Wikipedia (held out)':<34}{baseline_ppl:>10.2f}{final_ppl:>12.2f}")
+print(f"{'perplexity, web pages (OOD)':<34}{baseline_ood_ppl:>10.2f}{final_ood_ppl:>12.2f}")
+print(f"{'TurBLiMP grammar accuracy':<34}{sum(original_passed) / len(pairs):>10.1%}{sum(finetuned_passed) / len(pairs):>12.1%}")
 for p in phenomena:
-    row(
-        "  " + p.replace("_", " "),
-        original_scores[p],
-        finetuned_scores[p],
-        ".0%",
-    )
+    print(f"{'  ' + p.replace('_', ' '):<34}{original_scores[p]:>10.0%}{finetuned_scores[p]:>12.0%}")
 ```
 
-### Step 6: Save and merge the model
+### Step 7: Save and merge the model
 
-Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one, and you can [export it](/lfm/fine-tuning/overview#step-4-export-and-deploy) to GGUF, MLX, or ONNX for deployment.
-
-You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. GGUF, MLX, and ONNX expect a single set of weights, so merge for those. Always merge into the base model in 16-bit, even if you trained with QLoRA: merging into 4-bit weights loses precision.
+Save the LoRA adapter, then merge it into the base weights.
 
 ```python
 trainer.save_model("./cpt-model-lora")
@@ -431,7 +342,9 @@ merged_model.save_pretrained(output_dir)
 tokenizer.save_pretrained(output_dir)
 print(f"Merged model saved to: {output_dir}")
 
-# To push the merged model to the Hugging Face Hub, uncomment:
+# To push the merged model to the Hugging Face Hub, log in and uncomment:
+# from huggingface_hub import login
+# login()
 # merged_model.push_to_hub("your-username/cpt-model")
 # tokenizer.push_to_hub("your-username/cpt-model")
 ```
@@ -447,19 +360,11 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
 <CardGroup cols={2}>
 
 <Card title="Supervised fine-tuning (SFT)" icon="graduation-cap" iconType="light" href="/lfm/fine-tuning/techniques/sft">
-  Teach the adapted model a task and output format.
+  Teach the model a task and output format.
 </Card>
 
-<Card title="Data preparation" icon="table" iconType="light" href="/lfm/fine-tuning/datasets">
-  Build a raw text corpus for CPT.
-</Card>
-
-<Card title="Export and deploy" icon="rocket" iconType="light" href="/deployment/overview">
-  Convert the merged model to GGUF, MLX, or ONNX.
-</Card>
-
-<Card title="Preference tuning" icon="scale-balanced" iconType="light" href="/lfm/fine-tuning/techniques/preference-tuning">
-  Refine the answers with chosen and rejected pairs.
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
+  Convert the merged model to GGUF, MLX, or ONNX and deploy it.
 </Card>
 
 </CardGroup>

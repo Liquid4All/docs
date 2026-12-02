@@ -13,8 +13,6 @@ description: "Fine-tune LFM models on your own examples with supervised fine-tun
 
 **Supervised fine-tuning (SFT)** teaches a model a task from examples of the inputs it will get and the outputs you want. **Use SFT when** you want to teach an output format, a tone, or what the model should and shouldn't do, such as admitting that information is missing instead of guessing. It's also how you train a small model on answers written by a larger one. SFT is the training stage most fine-tuning runs need, and often the only one.
 
-SFT alone isn't enough when the model lacks the domain or language (run [continued pre-training](/lfm/fine-tuning/techniques/cpt) first), when the facts change (keep retrieval in place), or when you need to rule out a specific bad answer (follow up with [preference optimization](/lfm/fine-tuning/techniques/preference-tuning) or [reinforcement learning](/lfm/fine-tuning/techniques/verifiable-rewards)).
-
 ## How supervised fine-tuning works
 
 SFT trains on pairs of a prompt and the answer you want. The model predicts the answer one token at a time, and training lowers the loss on the tokens it got wrong. It's the same next-token objective as pre-training, but on conversations formatted with the chat template, so the model also learns the conversation structure and where its turn ends.
@@ -45,22 +43,23 @@ SFT trains on pairs of a prompt and the answer you want. The model predicts the 
 
 The model doesn't need to learn to write the prompt, only the answer. So the trainer masks the prompt tokens and computes the loss on the answer only, which keeps the training signal on the answer even when the prompt is much longer. After enough examples, the model produces your output format and follows your task's rules without long instructions in the prompt.
 
-## Fine-tune LFM with SFT
+## Fine-tune LFM3 with SFT
 
-This guide trains a model to turn messy real-world documents (emails, receipts, booking confirmations, forms in many languages) into clean JSON that follows a schema. It trains with [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-the-technique), and measures field-level accuracy before and after training, including on document types the model never saw during training.
+This guide trains a model to turn messy real-world documents (emails, receipts, booking confirmations, forms in many languages) into clean JSON that follows a schema. It trains with [TRL](https://github.com/huggingface/trl) and LoRA, and measures field-level accuracy before and after training, including on document types the model never saw during training.
 
 Extraction is a typical on-device task: the documents stay on the device, and a small model that reliably fills your schema is faster and cheaper than a large general one.
 
-### Preparation
+### Prerequisites
+
+- **GPU runtime**: in Colab, select a GPU in **Runtime** > **Change runtime type**. A free T4 is enough.
+- **Hugging Face account (optional)**: only needed to push the fine-tuned model to the Hugging Face Hub in Step 7.
+
+### Installation & Setup
 
 Install the libraries, pinned to the versions this guide was tested with. Transformers supports LFM3 natively from version 5.23.0.
 
 ```python
-%pip install -qqq --progress-bar off \
-    "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" \
-    "trl==1.16.0" "transformers==5.24.1" "peft==0.21.2" \
-    "accelerate==1.15.0" "datasets==5.1.0" "huggingface-hub==2.3.0" \
-    "tokenizers==0.23.3" "safetensors==0.8.0"
+%pip install -qqq "transformers==5.24.1" "trl==1.16.0" "peft==0.21.2" "accelerate==1.15.0" "datasets==5.1.0" "bitsandbytes==0.50.2" "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" "huggingface-hub==2.3.0" "tokenizers==0.23.3" "safetensors==0.8.0"
 ```
 
 ```python
@@ -75,53 +74,45 @@ print(f"Transformers version: {transformers.__version__}")
 print(f"TRL version: {trl.__version__}")
 print(f"PEFT version: {peft.__version__}")
 
-# The model is released in bfloat16. GPUs without bfloat16 support,
-# like the T4, load it in float16 instead: the conversion is exact
-# for almost every weight, and the LoRA adapters train in float32
-# either way.
+# This model is released in bfloat16. GPUs without bfloat16 support, like the T4, load it in float16 instead:
+# the conversion is exact for almost every weight, and the LoRA adapters train in float32 either way.
 use_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
 dtype = torch.bfloat16 if use_bf16 else torch.float16
 print(f"Precision: {dtype}")
 ```
-
-<Note>
-  **Hardware**: the code runs on a single GPU. GPUs without bfloat16 support, like the T4, train in float16. On a free Colab T4, training peaks at 9.4 GB of GPU memory and takes about 3 hours, and the whole guide about 3.5 hours. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
-</Note>
 
 ### Step 1: Load the model
 
 Load the model and its tokenizer. Set `padding_side="left"` so batched generation continues each prompt right where it ends.
 
 ```python
-from transformers import (
-    AutoModelForCausalLM,
-    AutoTokenizer,
-    BitsAndBytesConfig,
-)
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
 model_id = "LiquidAI/LFM3-1.7B"
 
-tokenizer = AutoTokenizer.from_pretrained(
-    model_id, padding_side="left"
-)
+# Load the model and tokenizer
 model = AutoModelForCausalLM.from_pretrained(
     model_id,
     dtype=dtype,
-    device_map="auto",
-    # QLoRA: load the frozen weights in 4-bit (needs bitsandbytes)
-    # quantization_config=BitsAndBytesConfig(load_in_4bit=True),
+    device_map="cuda",  # load the weights onto the GPU
+    # quantization_config=BitsAndBytesConfig(load_in_4bit=True),  # for QLoRA
 )
+
+tokenizer = AutoTokenizer.from_pretrained(
+    model_id,
+    padding_side="left",
+)
+
+print(f"Parameters: {model.num_parameters():,}")
 ```
 
 ### Step 2: Prepare and format the dataset for SFT
 
-For the dataset formats SFT accepts and how to build your own, see [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft).
+Load the [LiquidAI/structured-extraction](https://huggingface.co/datasets/LiquidAI/structured-extraction) dataset, with 6,000 training examples of messy real-world documents and their extraction into JSON. Each example has a document type, its JSON schema, a document, and the gold extraction. The documents are fictional but realistic, in 16 languages, and some leave fields unanswered on purpose: the gold value is then `null`, and the model must not invent one.
 
-Each example has a document type, its JSON schema, a document, and the gold extraction. The documents are fictional but realistic, in 16 languages, and some leave fields unanswered on purpose: the gold value is then `null`, and the model must not invent one.
+The dataset has three evaluation splits: `test` (new documents of the training document types), `test_unseen` (document types that never appear in training), and `showcase` (a few documents of unseen types for a side-by-side comparison).
 
-The dataset has three splits: `train`, `test` (new documents of the training document types), and `test_unseen` (document types that never appear in training).
-
-To train on your own schemas, label a few hundred documents per document type. Most SFT runs use 500 to 5,000 examples in total; see [How much data](/lfm/fine-tuning/datasets#how-much-data).
+For more information on dataset formatting, refer to the [Dataset guide](/lfm/fine-tuning/datasets).
 
 ```python
 from datasets import load_dataset
@@ -129,20 +120,35 @@ from datasets import load_dataset
 dataset_id = "LiquidAI/structured-extraction"
 dataset = load_dataset(dataset_id)
 print(dataset)
-
-example = dataset["train"][0]
-print(
-    f"\nDocument type: {example['doc_type']} ({example['language']})"
-)
-print(f"\nDocument:\n{example['document'][:800]}")
-gold = json.loads(example["extraction"])
-gold_json = json.dumps(gold, indent=2, ensure_ascii=False)
-print(f"\nGold extraction:\n{gold_json[:800]}")
 ```
 
-The system prompt holds the extraction rules the dataset follows (date and number formats, `null` for missing information, ...) and the schema. The document goes in the user message, and the answer is the JSON object, on one line. Both the original and the fine-tuned model get the same instructions. Train with the exact system prompt you use in production, so the model sees the same instructions at inference; see **Do I need a system prompt?** in [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft). You don't apply the chat template or add `<|startoftext|>` yourself: the trainer does both. See [Before you train](/lfm/fine-tuning/datasets#before-you-train).
+Look at one training example:
 
-Extraction doesn't need step-by-step reasoning, so this guide uses the model's non-reasoning mode (`enable_thinking=False`): the answer comes right away, which is faster and cheaper. TRL reads the `chat_template_kwargs` column and passes it to the chat template. To train with thinking on instead, put the reasoning in a `reasoning_content` field of the assistant message; see the Thinking tab in [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft).
+```python
+example = dataset["train"][0]
+print(f"\nDocument type: {example['doc_type']} ({example['language']})")
+print(f"\nDocument:\n{example['document'][:800]}")
+print(f"\nGold extraction:\n{json.dumps(json.loads(example['extraction']), indent=2, ensure_ascii=False)[:800]}")
+```
+
+The system prompt holds the extraction rules the dataset follows (date and number formats, `null` for missing information, ...) and the schema. The document goes in the user message, and the answer is the JSON object, on one line. Both the original and the fine-tuned model get the same instructions.
+
+Extraction doesn't need step-by-step reasoning, so this guide uses LFM3's non-reasoning mode (`enable_thinking=False`): the answer comes right away, which is faster and cheaper. TRL reads the `chat_template_kwargs` column and passes it to the chat template.
+
+Convert each example to the conversational prompt-completion format, which TRL reads directly:
+
+```json
+{
+  "prompt": [
+    {"role": "system", "content": "<extraction rules and schema>"},
+    {"role": "user", "content": "<document>"}
+  ],
+  "completion": [
+    {"role": "assistant", "content": "<gold JSON on one line>"}
+  ],
+  "chat_template_kwargs": {"enable_thinking": false}
+}
+```
 
 ```python
 SYSTEM_PROMPT = """Extract the information from the document into a JSON object that follows the schema below, with these rules:
@@ -163,38 +169,25 @@ Schema:
 
 def build_messages(example):
     return [
-        {
-            "role": "system",
-            "content": SYSTEM_PROMPT.format(schema=example["schema"]),
-        },
+        {"role": "system", "content": SYSTEM_PROMPT.format(schema=example["schema"])},
         {"role": "user", "content": example["document"]},
     ]
 
 def to_prompt_completion(example):
-    gold = json.loads(example["extraction"])
-    answer = json.dumps(gold, ensure_ascii=False)
+    answer = json.dumps(json.loads(example["extraction"]), ensure_ascii=False)
     return {
         "prompt": build_messages(example),
         "completion": [{"role": "assistant", "content": answer}],
         "chat_template_kwargs": {"enable_thinking": False},
     }
 
-train_dataset = dataset["train"].map(
-    to_prompt_completion,
-    remove_columns=dataset["train"].column_names,
-)
-first = train_dataset[0]
-text = tokenizer.apply_chat_template(
-    first["prompt"] + first["completion"],
-    tokenize=False,
-    enable_thinking=False,
-)
-print(text[-700:])
+train_dataset = dataset["train"].map(to_prompt_completion, remove_columns=dataset["train"].column_names)
+print(tokenizer.apply_chat_template(train_dataset[0]["prompt"] + train_dataset[0]["completion"], tokenize=False, enable_thinking=False)[-700:])
 ```
 
 ### Step 3: Evaluate the base model
 
-Generate an extraction for each evaluation document, with greedy decoding and the repetition penalty recommended in the model card, and compare it with the gold JSON:
+Before training, evaluate how well the model extracts the documents. Generate an extraction for each evaluation document, with greedy decoding and the repetition penalty recommended in the model card, and compare it with the gold JSON:
 
 - **Valid JSON**: the output parses as a JSON object (a Markdown code fence around it is tolerated, even though the rules ask for none).
 - **Field accuracy**: the share of fields with the right value. Strings are compared without case and extra spaces, numbers as numbers, and `null` must stay `null`.
@@ -206,10 +199,7 @@ To keep the run fast, the evaluation uses 200 documents of each test split.
 from tqdm.auto import tqdm
 
 def parse_json(text):
-    """The JSON object in a model's answer, or None.
-
-    Tolerates a Markdown code fence around the object.
-    """
+    """The JSON object in a model's answer, tolerating a Markdown code fence around it, or None."""
     text = text.strip()
     if text.startswith("```"):
         text = text.split("\n", 1)[-1].rsplit("```", 1)[0]
@@ -220,24 +210,11 @@ def parse_json(text):
     return value if isinstance(value, dict) else None
 
 def flatten(value, path=""):
-    """Leaves of a JSON value as {path: value}.
-
-    For example: {"items[0].price": 4.5}.
-    """
+    """Leaves of a JSON value as {path: value}, e.g. {"items[0].price": 4.5}."""
     if isinstance(value, dict):
-        return {
-            k: v
-            for key, child in value.items()
-            for k, v in flatten(
-                child, f"{path}.{key}" if path else key
-            ).items()
-        }
+        return {k: v for key, child in value.items() for k, v in flatten(child, f"{path}.{key}" if path else key).items()}
     if isinstance(value, list):
-        return {
-            k: v
-            for i, child in enumerate(value)
-            for k, v in flatten(child, f"{path}[{i}]").items()
-        } or {path: []}
+        return {k: v for i, child in enumerate(value) for k, v in flatten(child, f"{path}[{i}]").items()} or {path: []}
     return {path: value}
 
 def same(a, b):
@@ -246,101 +223,52 @@ def same(a, b):
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         return abs(a - b) < 1e-6
     if isinstance(a, str) and isinstance(b, str):
-        return (
-            " ".join(a.split()).casefold()
-            == " ".join(b.split()).casefold()
-        )
+        return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
     return a == b
 
 def score(prediction, gold):
-    """Field accuracy of one prediction.
-
-    Matching fields divided by all fields in the gold or prediction.
-    """
+    """Field accuracy of one prediction: matching fields / fields in the gold or the prediction."""
     gold_fields, predicted_fields = flatten(gold), flatten(prediction)
     paths = set(gold_fields) | set(predicted_fields)
     if not paths:
         return 1.0
-    return sum(
-        p in gold_fields
-        and p in predicted_fields
-        and same(gold_fields[p], predicted_fields[p])
-        for p in paths
-    ) / len(paths)
+    return sum(p in gold_fields and p in predicted_fields and same(gold_fields[p], predicted_fields[p]) for p in paths) / len(paths)
 
 @torch.no_grad()
 def evaluate(model, split, n=200, batch_size=16):
     model.eval()
     examples = dataset[split].shuffle(seed=42).select(range(n))
     valid, accuracy, exact = 0, 0.0, 0
-    for start in tqdm(
-        range(0, n, batch_size), desc=f"Evaluating {split}"
-    ):
-        batch = examples.select(
-            range(start, min(start + batch_size, n))
-        )
-        prompts = [
-            tokenizer.apply_chat_template(
-                build_messages(e),
-                add_generation_prompt=True,
-                tokenize=False,
-                enable_thinking=False,
-            )
-            for e in batch
-        ]
-        inputs = tokenizer(
-            prompts,
-            return_tensors="pt",
-            padding=True,
-            add_special_tokens=False,
-        ).to(model.device)
-        outputs = model.generate(
-            **inputs,
-            max_new_tokens=1024,
-            do_sample=False,
-            repetition_penalty=1.1,
-        )
-        prompt_length = inputs["input_ids"].shape[1]
-        answers = outputs[:, prompt_length:]
-
-        for output, example in zip(answers, batch):
+    for start in tqdm(range(0, n, batch_size), desc=f"Evaluating {split}"):
+        batch = examples.select(range(start, min(start + batch_size, n)))
+        prompts = [tokenizer.apply_chat_template(build_messages(e), add_generation_prompt=True, tokenize=False, enable_thinking=False) for e in batch]
+        inputs = tokenizer(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(model.device)
+        outputs = model.generate(**inputs, max_new_tokens=1024, do_sample=False, repetition_penalty=1.1)
+        for output, example in zip(outputs[:, inputs["input_ids"].shape[1]:], batch):
             gold = json.loads(example["extraction"])
-            prediction = parse_json(
-                tokenizer.decode(output, skip_special_tokens=True)
-            )
+            prediction = parse_json(tokenizer.decode(output, skip_special_tokens=True))
             if prediction is None:
                 continue  # invalid JSON scores 0 on every metric
             valid += 1
             field_accuracy = score(prediction, gold)
             accuracy += field_accuracy
             exact += field_accuracy == 1.0
-    return {
-        "valid_json": valid / n,
-        "field_accuracy": accuracy / n,
-        "exact_match": exact / n,
-    }
+    return {"valid_json": valid / n, "field_accuracy": accuracy / n, "exact_match": exact / n}
 
 def show(results, title):
     print(title)
     for split, r in results.items():
-        print(
-            f"   {split:<12}"
-            f" valid JSON {r['valid_json']:.1%}"
-            f" | field accuracy {r['field_accuracy']:.1%}"
-            f" | exact match {r['exact_match']:.1%}"
-        )
+        print(f"   {split:<12} valid JSON {r['valid_json']:.1%} | field accuracy {r['field_accuracy']:.1%} | exact match {r['exact_match']:.1%}")
 
-baseline = {
-    split: evaluate(model, split) for split in ["test", "test_unseen"]
-}
+baseline = {split: evaluate(model, split) for split in ["test", "test_unseen"]}
 show(baseline, "Before training")
 ~~~~
 
-### Step 4: Train the model with SFT
-
-Training takes two steps: configure the LoRA adapter, then run `SFTTrainer` on the prompt-completion dataset. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
+### Step 4: Configure the trainer for SFT
 
 Adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`).
+
+Configure the LoRA adapter, then set up `SFTTrainer` for the prompt-completion dataset.
 
 ```python
 from peft import LoraConfig
@@ -351,42 +279,36 @@ peft_config = LoraConfig(
     lora_dropout=0.05,
     target_modules=[
         "q_proj", "k_proj", "v_proj", "o_proj",  # attention
-        "in_proj", "out_proj",  # gated short convolutions
-        "w1", "w2", "w3",  # MLP
+        "in_proj", "out_proj",                   # gated short convolutions
+        "w1", "w2", "w3",                        # MLP
     ],
     task_type="CAUSAL_LM",
 )
 ```
 
-Because the dataset has `prompt` and `completion` columns, `SFTTrainer` computes the loss on the JSON answer only. If your data is a list of `messages` instead, set `assistant_only_loss=True` to mask everything except the assistant turns; it needs generation markers in the chat template. See the [TRL SFT Trainer docs](https://huggingface.co/docs/trl/en/sft_trainer) for this and other trainer options, such as packing.
-
-The SFT settings that matter most:
-
-- `learning_rate=2e-4`: has the biggest effect on the result. LoRA uses a learning rate roughly ten times higher than full fine-tuning; lower it if the loss spikes.
-- `num_train_epochs=1`: one epoch is enough here, and one to three is typical before overfitting starts.
-- `per_device_train_batch_size=4` and `gradient_accumulation_steps=4`: gives an effective batch size of 16; lower the per-device batch size and raise accumulation if you run out of memory.
-- `max_length=4096`: long enough to fit the schema, document, and JSON output without truncation.
+With a prompt-completion dataset, SFTTrainer computes the loss on the completion only: the model learns to write the JSON, not to reproduce the schema or the document.
 
 ```python
 from trl import SFTConfig, SFTTrainer
 
+# Set the configuration for SFT
 sft_config = SFTConfig(
     output_dir="./sft-model",
-    num_train_epochs=1,
+    num_train_epochs=1,             # usually between 1 and 3 for SFT
     per_device_train_batch_size=4,
-    gradient_accumulation_steps=4,  # <- effective batch size of 16
+    gradient_accumulation_steps=4,  # effective batch size of 16
     learning_rate=2e-4,
     lr_scheduler_type="cosine",
-    warmup_steps=0.05,  # <- a float is a fraction of the total steps
-    max_length=4096,
+    warmup_steps=0.05,              # fraction of the total steps
+    max_length=4096,                # long enough to fit the output without truncation
     logging_steps=10,
     save_strategy="no",
     bf16=use_bf16,
-    # Float16 mixed precision with loss scaling, without bfloat16
-    fp16=not use_bf16,
+    fp16=not use_bf16,              # float16 if no bfloat16 support
     report_to="none",
 )
 
+# Define the trainer
 trainer = SFTTrainer(
     model=model,
     args=sft_config,
@@ -394,82 +316,51 @@ trainer = SFTTrainer(
     processing_class=tokenizer,
     peft_config=peft_config,
 )
+
 trainer.model.print_trainable_parameters()
 ```
 
-Then launch training:
+### Step 5: Train the model with SFT
+
+Launch training:
 
 ```python
 trainer.train()
-peak_memory = torch.cuda.max_memory_reserved() / 1e9
-print(f"Peak GPU memory: {peak_memory:.1f} GB")
 ```
 
-Every 10 steps (`logging_steps=10`), the trainer logs the training `loss`, the `mean_token_accuracy` (the share of answer tokens the model predicts correctly), and the `entropy` of its predictions. The loss should drop quickly in the first steps and then flatten out, while the accuracy rises. A loss that stays flat points to a problem in the data or the prompt format. A loss close to zero can mean the model memorizes the training set: the held-out test splits in Step 5 show whether it generalizes. For the full list of logged metrics, see [Logged metrics](https://huggingface.co/docs/trl/en/sft_trainer#logged-metrics) in the TRL docs.
+Then check the peak GPU memory the training used:
 
-### Step 5: Evaluate the fine-tuned model
+```python
+print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
+```
+
+### Step 6: Evaluate the fine-tuned model
 
 Run the same evaluation on the fine-tuned model.
 
-In the run reported on this page, on a T4, training brought the field accuracy from below 30% to above 96%, on document types seen in training and on unseen ones alike:
-
-| Document types | Metric | Before training | After training |
-|---|---|---|---|
-| Seen | Valid JSON | 71.0% | 100.0% |
-| Seen | Field accuracy | 29.3% | 97.5% |
-| Seen | Exact match | 1.0% | 81.0% |
-| Unseen | Valid JSON | 71.0% | 100.0% |
-| Unseen | Field accuracy | 20.2% | 96.4% |
-| Unseen | Exact match | 0.0% | 72.5% |
-
 ```python
-finetuned = {
-    split: evaluate(trainer.model, split)
-    for split in ["test", "test_unseen"]
-}
+finetuned = {split: evaluate(trainer.model, split) for split in ["test", "test_unseen"]}
 show(baseline, "Before training")
 show(finetuned, "After training")
 ```
 
 To see what changed, run the original model and the fine-tuned model on the same documents. With LoRA, you don't need to load the original model again: `disable_adapter()` temporarily turns the adapter off.
 
-The `showcase` split holds a few documents of types the model never saw during training. For each field, the code prints the gold value and both extractions, each marked `correct` or `wrong`.
+The `showcase` split holds a few documents of types the model never saw during training. For each field, the code prints the gold value and both extractions, each marked ✅ or ❌.
 
 ```python
 def extract(model, example):
-    prompt = tokenizer.apply_chat_template(
-        build_messages(example),
-        add_generation_prompt=True,
-        tokenize=False,
-        enable_thinking=False,
-    )
-    inputs = tokenizer(
-        prompt, return_tensors="pt", add_special_tokens=False
-    ).to(model.device)
-    output = model.generate(
-        **inputs,
-        max_new_tokens=1024,
-        do_sample=False,
-        repetition_penalty=1.1,
-    )
-
-    prompt_length = inputs["input_ids"].shape[1]
-    answer = output[0, prompt_length:]
-    return parse_json(
-        tokenizer.decode(answer, skip_special_tokens=True)
-    )
+    prompt = tokenizer.apply_chat_template(build_messages(example), add_generation_prompt=True, tokenize=False, enable_thinking=False)
+    inputs = tokenizer(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
+    output = model.generate(**inputs, max_new_tokens=1024, do_sample=False, repetition_penalty=1.1)
+    return parse_json(tokenizer.decode(output[0, inputs["input_ids"].shape[1]:], skip_special_tokens=True))
 
 def cell(fields, path, gold_fields):
     if fields is None:
-        return "invalid JSON"
+        return "❌ invalid JSON"
     if path not in fields:
-        return "(missing)"
-    mark = (
-        "correct"
-        if path in gold_fields
-        and same(fields[path], gold_fields[path])
-        else "wrong"
-    )
+        return "❌ (missing)"
+    mark = "✅" if path in gold_fields and same(fields[path], gold_fields[path]) else "❌"
     return f"{mark} {json.dumps(fields[path], ensure_ascii=False)}"
 
 trainer.model.eval()
@@ -478,29 +369,12 @@ for example in dataset["showcase"]:
         original = extract(trainer.model, example)
     finetuned_extraction = extract(trainer.model, example)
     gold_fields = flatten(json.loads(example["extraction"]))
-    original_fields = (
-        flatten(original) if isinstance(original, dict) else None
-    )
-    finetuned_fields = (
-        flatten(finetuned_extraction)
-        if isinstance(finetuned_extraction, dict)
-        else None
-    )
-    print(f"\n{example['doc_type']} ({example['language']})")
-    print(f"{example['document'][:400]}...\n")
-    print(
-        f"{'field':<28} {'gold':<30} {'original':<34} {'fine-tuned'}"
-    )
+    original_fields = flatten(original) if isinstance(original, dict) else None
+    finetuned_fields = flatten(finetuned_extraction) if isinstance(finetuned_extraction, dict) else None
+    print(f"\n📄 {example['doc_type']} ({example['language']})\n{example['document'][:400]}...\n")
+    print(f"{'field':<28} {'gold':<30} {'original':<34} {'fine-tuned'}")
     for path, gold_value in gold_fields.items():
-        gold_cell = json.dumps(gold_value, ensure_ascii=False)
-        original_cell = cell(original_fields, path, gold_fields)
-        finetuned_cell = cell(finetuned_fields, path, gold_fields)
-        print(
-            f"{path[:27]:<28}"
-            f" {gold_cell[:29]:<30}"
-            f" {original_cell[:33]:<34}"
-            f" {finetuned_cell[:40]}"
-        )
+        print(f"{path[:27]:<28} {json.dumps(gold_value, ensure_ascii=False)[:29]:<30} {cell(original_fields, path, gold_fields)[:33]:<34} {cell(finetuned_fields, path, gold_fields)[:40]}")
 ```
 
 And the summary over all the evaluation documents:
@@ -512,17 +386,12 @@ for split, name in [
     ("test_unseen", "unseen document types"),
 ]:
     for metric in ["valid_json", "field_accuracy", "exact_match"]:
-        label = f"{name}, {metric}"
-        before = baseline[split][metric]
-        after = finetuned[split][metric]
-        print(f"{label:<38}{before:>10.1%}{after:>12.1%}")
+        print(f"{name + ', ' + metric:<38}{baseline[split][metric]:>10.1%}{finetuned[split][metric]:>12.1%}")
 ```
 
-### Step 6: Save and merge the model
+### Step 7: Save and merge the model
 
-Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one, and you can [export it](/lfm/fine-tuning/overview#step-4-export-and-deploy) to GGUF, MLX, or ONNX for deployment.
-
-You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. GGUF, MLX, and ONNX expect a single set of weights, so merge for those. Always merge into the base model in 16-bit, even if you trained with QLoRA: merging into 4-bit weights loses precision.
+Save the LoRA adapter, then merge it into the base weights.
 
 ```python
 trainer.save_model("./sft-model-lora")
@@ -533,7 +402,9 @@ merged_model.save_pretrained(output_dir)
 tokenizer.save_pretrained(output_dir)
 print(f"Merged model saved to: {output_dir}")
 
-# To push the merged model to the Hugging Face Hub, uncomment:
+# To push the merged model to the Hugging Face Hub, log in and uncomment:
+# from huggingface_hub import login
+# login()
 # merged_model.push_to_hub("your-username/sft-model")
 # tokenizer.push_to_hub("your-username/sft-model")
 ```
@@ -547,10 +418,6 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
 
 <CardGroup cols={2}>
 
-<Card title="Export and deploy" icon="rocket" iconType="light" href="/deployment/overview">
-  Convert the merged model to GGUF, MLX, or ONNX.
-</Card>
-
 <Card title="Preference tuning" icon="scale-balanced" iconType="light" href="/lfm/fine-tuning/techniques/preference-tuning">
   Refine the answers with chosen and rejected pairs.
 </Card>
@@ -559,38 +426,8 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
   Refine the answers with rewards you can check in code.
 </Card>
 
-<Card title="Data preparation" icon="table" iconType="light" href="/lfm/fine-tuning/datasets">
-  Format your own data for SFT.
-</Card>
-
-</CardGroup>
-
-The same technique works for the other model types. Each guide adapts the data and the collator to the modality:
-
-<CardGroup cols={3}>
-
-<Card title="Vision" href="/lfm/fine-tuning/model-type/vision-sft">
-  Read receipt photos into JSON.
-</Card>
-
-<Card title="Audio: voice commands" href="/lfm/fine-tuning/model-type/audio-voice-commands">
-  Map spoken commands to function calls.
-</Card>
-
-<Card title="Audio: new voice" href="/lfm/fine-tuning/model-type/audio-new-voice">
-  Teach the model a new speaking voice.
-</Card>
-
-<Card title="Omni: voice commands" href="/lfm/fine-tuning/model-type/omni-voice-commands">
-  Map spoken commands to function calls.
-</Card>
-
-<Card title="Omni: spoken image Q&A" href="/lfm/fine-tuning/model-type/omni-image-qa">
-  Answer spoken questions about images.
-</Card>
-
-<Card title="Decision models" href="/lfm/fine-tuning/model-type/decision-sft">
-  Classify customer requests by intent.
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
+  Convert the merged model to GGUF, MLX, or ONNX and deploy it.
 </Card>
 
 </CardGroup>

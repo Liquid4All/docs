@@ -16,22 +16,23 @@ description: "Fine-tune LFM vision language models (VLMs) on images with supervi
 
 Compared with SFT on a text model, the training examples hold images, a processor turns each image into vision tokens, and the training usually leaves the vision encoder frozen and adapts only the language model.
 
-## Fine-tune a vision LFM with SFT
+## Fine-tune LFM3-VL with SFT
 
-This guide trains a vision model to read photos of receipts into clean JSON that follows a fixed schema. The model first reads the receipt line by line in its reasoning, then writes the JSON. It trains the language model with [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-the-technique) on the reasoning and the answer, with the vision encoder frozen, and measures the valid JSON rate, field accuracy, and exact match on held-out receipts before and after training.
+This guide trains a vision model to read photos of receipts into clean JSON that follows a fixed schema. The model first reads the receipt line by line in its reasoning, then writes the JSON. It trains the language model with [TRL](https://github.com/huggingface/trl) and LoRA on the reasoning and the answer, with the vision encoder frozen, and measures the valid JSON rate, field accuracy, and exact match on held-out receipts before and after training.
 
 Extracting structured data from images is a typical on-device task: the photo stays on the phone, and a small model that reliably fills your schema is faster and cheaper than a large general one.
 
-### Preparation
+### Prerequisites
+
+- **GPU runtime**: in Colab, select a GPU in **Runtime** > **Change runtime type**. A free T4 is enough.
+- **Hugging Face account (optional)**: only needed to push the fine-tuned model to the Hugging Face Hub in Step 7.
+
+### Installation & Setup
 
 Install the libraries, pinned to the versions this guide was tested with. Transformers supports LFM3 natively from version 5.23.0.
 
 ```python
-%pip install -qqq --progress-bar off \
-    "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" \
-    "trl==1.16.0" "transformers==5.24.1" "peft==0.21.2" \
-    "accelerate==1.15.0" "datasets==5.1.0" "huggingface-hub==2.3.0" \
-    "tokenizers==0.23.3" "safetensors==0.8.0"
+%pip install -qqq "transformers==5.24.1" "trl==1.16.0" "peft==0.21.2" "accelerate==1.15.0" "datasets==5.1.0" "bitsandbytes==0.50.2" "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" "huggingface-hub==2.3.0" "tokenizers==0.23.3" "safetensors==0.8.0"
 ```
 
 ```python
@@ -46,19 +47,12 @@ print(f"Transformers version: {transformers.__version__}")
 print(f"TRL version: {trl.__version__}")
 print(f"PEFT version: {peft.__version__}")
 
-# The model is released in bfloat16. GPUs without bfloat16 support,
-# like the T4, load it in float16 instead: the conversion is exact
-# for almost every weight, and the LoRA adapters train in float32
-# either way.
+# This model is released in bfloat16. GPUs without bfloat16 support, like the T4, load it in float16 instead:
+# the conversion is exact for almost every weight, and the LoRA adapters train in float32 either way.
 use_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
 dtype = torch.bfloat16 if use_bf16 else torch.float16
 print(f"Precision: {dtype}")
 ```
-
-<Note>
-  **Hardware**: the code runs on a single GPU. GPUs without bfloat16 support, like the T4, train in float16. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
-  {/* TODO: add the peak GPU memory printed by the training cell once the notebook has run. */}
-</Note>
 
 ### Step 1: Load the vision model and processor
 
@@ -67,37 +61,33 @@ Load the model and its processor. Set `padding_side="left"` so batched generatio
 The processor turns each picture into vision tokens, about one token per 32×32 pixels. The code limits pictures to 1280×1280 pixels (about 1,600 tokens) with the processor's `size` (`longest_edge` and `shortest_edge` are pixel counts): the text stays readable, and training and generation stay fast.
 
 ```python
-from transformers import (
-    AutoModelForImageTextToText,
-    AutoProcessor,
-    BitsAndBytesConfig,
-)
+from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
 
 model_id = "LiquidAI/LFM3-VL-2B"
+
+# Load the model and processor
+model = AutoModelForImageTextToText.from_pretrained(
+    model_id,
+    dtype=dtype,
+    device_map="cuda",  # load the weights onto the GPU
+    # quantization_config=BitsAndBytesConfig(load_in_4bit=True),  # for QLoRA
+)
 
 processor = AutoProcessor.from_pretrained(
     model_id,
     padding_side="left",
     size={"shortest_edge": 256 * 256, "longest_edge": 1280 * 1280},
-    # The model's image processor config on the Hub still points to
-    # custom code. The model itself loads natively.
-    trust_remote_code=True,
+    trust_remote_code=True,  # The image processor requires custom code
 )
 
-model = AutoModelForImageTextToText.from_pretrained(
-    model_id,
-    dtype=dtype,
-    device_map="auto",
-    # QLoRA: load the frozen weights in 4-bit (needs bitsandbytes)
-    # quantization_config=BitsAndBytesConfig(load_in_4bit=True),
-)
+print(f"Parameters: {model.num_parameters():,}")
 ```
 
 ### Step 2: Prepare and format the image dataset for SFT
 
-For the image dataset format and how to build your own, see the Vision tab in [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft).
+Load the [naver-clova-ix/cord-v2](https://huggingface.co/datasets/naver-clova-ix/cord-v2) dataset, with 800 training photos of receipts from shops and restaurants in Indonesia. Each photo comes with the printed text of each line and its meaning (item name, count, price, total, ...). The dataset has three splits: `train` (800), `validation` (100) and `test` (100). This guide trains on `train` and evaluates on `test`.
 
-[CORD](https://huggingface.co/datasets/naver-clova-ix/cord-v2) holds 1,000 photos of receipts from shops and restaurants in Indonesia, with the printed text of each line and its meaning (item name, count, price, total, ...). It has three splits: `train` (800), `validation` (100) and `test` (100). To train on your own documents, label a few hundred photos; most SFT runs use 500 to 5,000 examples. See [How much data](/lfm/fine-tuning/datasets#how-much-data).
+For more information on dataset formatting, refer to the [Dataset guide](/lfm/fine-tuning/datasets).
 
 ```python
 from datasets import load_dataset
@@ -105,16 +95,15 @@ from datasets import load_dataset
 dataset_id = "naver-clova-ix/cord-v2"
 dataset = load_dataset(dataset_id)
 print(dataset)
+```
 
+Look at one training example:
+
+```python
 example = dataset["train"][1]
-image = example["image"]
-print(f"\nPicture: {image.width}×{image.height} pixels")
-
-labels = json.loads(example["ground_truth"])["gt_parse"]
-labels_json = json.dumps(labels, indent=2, ensure_ascii=False)
-print(f"\nLabels:\n{labels_json[:800]}")
-
-image.resize((image.width * 500 // image.height, 500))
+print(f"\nPicture: {example['image'].size[0]}×{example['image'].size[1]} pixels")
+print(f"\nLabels:\n{json.dumps(json.loads(example['ground_truth'])['gt_parse'], indent=2, ensure_ascii=False)[:800]}")
+example["image"].resize((example["image"].width * 500 // example["image"].height, 500))
 ```
 
 **Define the schema.** The code turns CORD's labels into a fixed schema: the purchased items in printed order, then the totals and the payment. Every value is copied exactly as printed (`"24,000"`, `"2 x"`), and a field that is not on the receipt is `null`. Item modifiers printed under an item (a size, a topping, the sugar level) are left out. A few receipts have two values for one field (for example two cash payments). They don't fit the schema, so the code drops them.
@@ -132,40 +121,18 @@ FIELDS = {  # schema key -> CORD label
 }
 
 def to_schema(labels):
-    """The extraction of one receipt in the schema.
-
-    None when a field has several values.
-    """
+    """The extraction of one receipt in the schema, or None when a field has several values."""
     menu = labels.get("menu", [])
     menu = menu if isinstance(menu, list) else [menu]
-    items = [
-        {
-            "name": item.get("nm"),
-            "quantity": item.get("cnt"),
-            "price": item.get("price"),
-        }
-        for item in menu
-    ]
-    totals = {}
-    for key, (group, label) in FIELDS.items():
-        section = labels.get(group)
-        if isinstance(section, dict):
-            totals[key] = section.get(label)
-        else:
-            totals[key] = None
+    items = [{"name": item.get("nm"), "quantity": item.get("cnt"), "price": item.get("price")} for item in menu]
+    totals = {key: labels.get(group, {}).get(label) if isinstance(labels.get(group), dict) else None for key, (group, label) in FIELDS.items()}
     extraction = {"items": items, **totals}
-
-    item_values = [v for item in items for v in item.values()]
-    values = item_values + list(totals.values())
-    all_strings = all(v is None or isinstance(v, str) for v in values)
-    has_unnamed = any(item["name"] is None for item in items)
-    if not all_strings or has_unnamed:
+    values = [v for item in items for v in item.values()] + list(totals.values())
+    if not all(v is None or isinstance(v, str) for v in values) or any(item["name"] is None for item in items):
         return None
     return extraction
 
-labels = json.loads(example["ground_truth"])["gt_parse"]
-extraction = to_schema(labels)
-print(json.dumps(extraction, indent=2, ensure_ascii=False))
+print(json.dumps(to_schema(json.loads(example["ground_truth"])["gt_parse"]), indent=2, ensure_ascii=False))
 ```
 
 **Write the reasoning.** The model thinks before it answers, and this guide keeps it that way. Asked about a receipt, the original model already starts its reasoning by reading the lines of the receipt. CORD gives the printed text of every line, so the code turns it into a short reasoning in the same spirit: the lines of the receipt, top to bottom. The model learns to read first, then fill the schema from what it read, and its reasoning stays short.
@@ -174,40 +141,37 @@ print(json.dumps(extraction, indent=2, ensure_ascii=False))
 from collections import defaultdict
 
 def receipt_lines(ground_truth):
-    """The printed lines of a receipt, top to bottom.
-
-    Each line has its words left to right.
-    """
+    """The printed lines of a receipt, top to bottom, each with its words left to right."""
     rows = defaultdict(list)
     for line in ground_truth["valid_line"]:
         for word in line["words"]:
             quad = word["quad"]
-            x = min(quad["x1"], quad["x4"])
-            y = (quad["y1"] + quad["y3"]) / 2
-            rows[word["row_id"]].append((x, y, word["text"]))
-
-    def mean_y(words):
-        return sum(y for _, y, _ in words) / len(words)
-
-    rows = sorted(rows.values(), key=mean_y)
-    return [
-        " ".join(text for _, _, text in sorted(words))
-        for words in rows
-    ]
+            rows[word["row_id"]].append((min(quad["x1"], quad["x4"]), (quad["y1"] + quad["y3"]) / 2, word["text"]))
+    rows = sorted(rows.values(), key=lambda words: sum(y for _, y, _ in words) / len(words))
+    return [" ".join(text for _, _, text in sorted(words)) for words in rows]
 
 def reasoning(ground_truth):
-    return (
-        "The receipt reads, line by line:\n"
-        + "\n".join(receipt_lines(ground_truth))
-        + "\n\nNow I fill the schema from these lines."
-    )
+    return "The receipt reads, line by line:\n" + "\n".join(receipt_lines(ground_truth)) + "\n\nNow I fill the schema from these lines."
 
 print(reasoning(json.loads(example["ground_truth"])))
 ```
 
-**Build the conversations.** The system prompt holds the schema and the extraction rules, and the user message holds the photo. Train with the exact system prompt you use in production; see **Do I need a system prompt?** in [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft). In the training conversations, the assistant message holds the reasoning (in `reasoning_content`) and the JSON answer, on one line. The chat template writes the reasoning between `<think>` and `</think>`. You don't apply the chat template or add `<|startoftext|>` yourself: the trainer does both. See [Before you train](/lfm/fine-tuning/datasets#before-you-train). To train without reasoning instead, leave out `reasoning_content` and add a `chat_template_kwargs` column with `enable_thinking` set to `False`; see the Thinking tab in [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft).
+**Build the conversations.** The system prompt holds the schema and the extraction rules, and the user message holds the photo. In the training conversations, the assistant message holds the reasoning (in `reasoning_content`) and the JSON answer, on one line. The chat template writes the reasoning between `<think>` and `</think>`.
 
 The conversations are built from the labels only. The photos stay in their `image` column, and TRL puts each photo in front of the user text. This way `map` doesn't decode and write again 770 large photos, which would need more RAM than a free Colab runtime has.
+
+Convert each example to the conversational format with an image column, which TRL reads directly:
+
+```json
+{
+  "messages": [
+    {"role": "system", "content": "<schema and extraction rules>"},
+    {"role": "user", "content": "Extract this receipt."},
+    {"role": "assistant", "content": "<gold JSON on one line>", "reasoning_content": "<receipt lines, top to bottom>"}
+  ],
+  "image": "<PIL.Image of the receipt>"
+}
+```
 
 ```python
 SYSTEM_PROMPT = """Extract the receipt in the picture into a JSON object with exactly these keys, in this order:
@@ -224,17 +188,8 @@ Rules:
 
 def build_messages(image):
     return [
-        {
-            "role": "system",
-            "content": [{"type": "text", "text": SYSTEM_PROMPT}],
-        },
-        {
-            "role": "user",
-            "content": [
-                {"type": "image", "image": image},
-                {"type": "text", "text": "Extract this receipt."},
-            ],
-        },
+        {"role": "system", "content": [{"type": "text", "text": SYSTEM_PROMPT}]},
+        {"role": "user", "content": [{"type": "image", "image": image}, {"type": "text", "text": "Extract this receipt."}]},
     ]
 
 def to_conversation(ground_truth):
@@ -243,13 +198,8 @@ def to_conversation(ground_truth):
     return {
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
-            # TRL puts the picture before this text
-            {"role": "user", "content": "Extract this receipt."},
-            {
-                "role": "assistant",
-                "content": json.dumps(extraction, ensure_ascii=False),
-                "reasoning_content": reasoning(ground_truth),
-            },
+            {"role": "user", "content": "Extract this receipt."},  # TRL puts the picture before this text
+            {"role": "assistant", "content": json.dumps(extraction, ensure_ascii=False), "reasoning_content": reasoning(ground_truth)},
         ],
     }
 
@@ -257,40 +207,25 @@ def keep(ground_truth):
     return to_schema(json.loads(ground_truth)["gt_parse"]) is not None
 
 dataset = dataset.filter(keep, input_columns="ground_truth")
-train_dataset = dataset["train"].map(
-    to_conversation,
-    input_columns="ground_truth",
-    remove_columns="ground_truth",
-)
-print(f"{len(train_dataset)} training receipts")
-print(f"{len(dataset['test'])} test receipts")
-
-assistant_message = train_dataset[1]["messages"][2]
-assistant_json = json.dumps(
-    assistant_message, indent=2, ensure_ascii=False
-)
-print(assistant_json[:1200])
+train_dataset = dataset["train"].map(to_conversation, input_columns="ground_truth", remove_columns="ground_truth")
+print(f"{len(train_dataset)} training receipts, {len(dataset['test'])} test receipts")
+print(json.dumps(train_dataset[1]["messages"][2], indent=2, ensure_ascii=False)[:1200])
 ```
 
 ### Step 3: Evaluate the base model
 
-Generate an extraction for each test receipt, with greedy decoding and the repetition penalty recommended in the model card, and compare it with the gold JSON:
+Before training, evaluate how well the model reads the receipts. Generate an extraction for each test receipt, with greedy decoding and the repetition penalty recommended in the model card, and compare it with the gold JSON:
 
 - **Valid JSON**: the answer after the reasoning parses as a JSON object (a Markdown code fence around it is tolerated, even though the rules ask for none).
 - **Field accuracy**: the share of fields with the right value. CORD's labels space words inconsistently (`"JASMINE MT ( L )"`), so strings are compared without case and spaces. `null` must stay `null`.
 - **Exact match**: every field is right.
 - **Output tokens**: the average length of the reasoning and the answer, which sets the latency on a phone.
 
-The original model has never seen this schema, so it gets the same instructions as the fine-tuned one.
-
 ~~~~python
 from tqdm.auto import tqdm
 
 def parse_json(text):
-    """The JSON object in a model's answer, or None.
-
-    Tolerates a Markdown code fence around the object.
-    """
+    """The JSON object in a model's answer, tolerating a Markdown code fence around it, or None."""
     text = text.strip()
     if text.startswith("```"):
         text = text.split("\n", 1)[-1].rsplit("```", 1)[0]
@@ -301,100 +236,51 @@ def parse_json(text):
     return value if isinstance(value, dict) else None
 
 def flatten(value, path=""):
-    """Leaves of a JSON value as {path: value}.
-
-    For example: {"items[0].price": "24,000"}.
-    """
+    """Leaves of a JSON value as {path: value}, e.g. {"items[0].price": "24,000"}."""
     if isinstance(value, dict):
-        return {
-            k: v
-            for key, child in value.items()
-            for k, v in flatten(
-                child, f"{path}.{key}" if path else key
-            ).items()
-        }
+        return {k: v for key, child in value.items() for k, v in flatten(child, f"{path}.{key}" if path else key).items()}
     if isinstance(value, list):
-        return {
-            k: v
-            for i, child in enumerate(value)
-            for k, v in flatten(child, f"{path}[{i}]").items()
-        } or {path: []}
+        return {k: v for i, child in enumerate(value) for k, v in flatten(child, f"{path}[{i}]").items()} or {path: []}
     return {path: value}
 
 def same(a, b):
     if isinstance(a, str) and isinstance(b, str):
-        return (
-            "".join(a.split()).casefold()
-            == "".join(b.split()).casefold()
-        )
+        return "".join(a.split()).casefold() == "".join(b.split()).casefold()
     return a == b
 
 def score(prediction, gold):
-    """Field accuracy of one prediction.
-
-    Matching fields divided by all fields in the gold or prediction.
-    """
+    """Field accuracy of one prediction: matching fields / fields in the gold or the prediction."""
     gold_fields, predicted_fields = flatten(gold), flatten(prediction)
     paths = set(gold_fields) | set(predicted_fields)
     if not paths:
         return 1.0
-    return sum(
-        p in gold_fields
-        and p in predicted_fields
-        and same(gold_fields[p], predicted_fields[p])
-        for p in paths
-    ) / len(paths)
+    return sum(p in gold_fields and p in predicted_fields and same(gold_fields[p], predicted_fields[p]) for p in paths) / len(paths)
 
 def answer(text):
-    """The answer after the reasoning, or None.
-
-    None when the reasoning never ends.
-    """
-    if "</think>" not in text:
-        return None
-    return text.split("</think>", 1)[1]
+    """The answer after the reasoning, or None when the reasoning never ends."""
+    return text.split("</think>", 1)[1] if "</think>" in text else None
 
 @torch.no_grad()
 def generate(model, images, max_new_tokens=4096):
-    """The model's reasoning and answer for each picture.
-
-    Returns the texts and their lengths in tokens.
-    """
+    """The reasoning and answer of the model for each picture, as text, and their lengths in tokens."""
     inputs = processor.apply_chat_template(
-        [build_messages(image) for image in images],
-        add_generation_prompt=True,
-        tokenize=True,
-        return_dict=True,
-        return_tensors="pt",
-        processor_kwargs={"padding": True},
+        [build_messages(image) for image in images], add_generation_prompt=True, tokenize=True,
+        return_dict=True, return_tensors="pt", processor_kwargs={"padding": True},
     ).to(model.device)
-    outputs = model.generate(
-        **inputs,
-        max_new_tokens=max_new_tokens,
-        do_sample=False,
-        repetition_penalty=1.1,
-    )
-
-    prompt_length = inputs["input_ids"].shape[1]
-    answers = outputs[:, prompt_length:]
-    is_token = answers != processor.tokenizer.pad_token_id
-    lengths = is_token.sum(dim=1).tolist()
-    texts = processor.batch_decode(answers, skip_special_tokens=True)
-    return texts, lengths
+    outputs = model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False, repetition_penalty=1.1)[:, inputs["input_ids"].shape[1]:]
+    lengths = (outputs != processor.tokenizer.pad_token_id).sum(dim=1).tolist()
+    return processor.batch_decode(outputs, skip_special_tokens=True), lengths
 
 def evaluate(model, batch_size=16):
     model.eval()
     examples = dataset["test"]
     valid, accuracy, exact, tokens = 0, 0.0, 0, 0
-    n = len(examples)
-    for start in tqdm(range(0, n, batch_size), desc="Evaluating"):
-        end = min(start + batch_size, n)
-        batch = examples.select(range(start, end))
+    for start in tqdm(range(0, len(examples), batch_size), desc="Evaluating"):
+        batch = examples.select(range(start, min(start + batch_size, len(examples))))
         texts, lengths = generate(model, batch["image"])
         tokens += sum(lengths)
         for text, example in zip(texts, batch):
-            labels = json.loads(example["ground_truth"])["gt_parse"]
-            gold = to_schema(labels)
+            gold = to_schema(json.loads(example["ground_truth"])["gt_parse"])
             prediction = parse_json(answer(text) or "")
             if prediction is None:
                 continue  # invalid JSON scores 0 on every metric
@@ -402,31 +288,21 @@ def evaluate(model, batch_size=16):
             field_accuracy = score(prediction, gold)
             accuracy += field_accuracy
             exact += field_accuracy == 1.0
-    return {
-        "valid_json": valid / n,
-        "field_accuracy": accuracy / n,
-        "exact_match": exact / n,
-        "tokens": tokens / n,
-    }
+    n = len(examples)
+    return {"valid_json": valid / n, "field_accuracy": accuracy / n, "exact_match": exact / n, "tokens": tokens / n}
 
 def show(r, title):
-    print(
-        f"{title}:"
-        f" valid JSON {r['valid_json']:.1%}"
-        f" | field accuracy {r['field_accuracy']:.1%}"
-        f" | exact match {r['exact_match']:.1%}"
-        f" | {r['tokens']:.0f} output tokens"
-    )
+    print(f"{title}: valid JSON {r['valid_json']:.1%} | field accuracy {r['field_accuracy']:.1%} | exact match {r['exact_match']:.1%} | {r['tokens']:.0f} output tokens")
 
 baseline = evaluate(model, batch_size=32)
 show(baseline, "Before training")
 ~~~~
 
-### Step 4: Train the vision model with SFT
-
-Training takes two steps: configure the LoRA adapter, then run `SFTTrainer` on the conversations. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
+### Step 4: Configure the trainer for SFT
 
 In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The vision encoder uses some of the same names, so the code selects the language model's layers with a regular expression and leaves the vision encoder frozen: it already sees receipts well, and the model only has to learn what to write.
+
+Configure the LoRA adapter, then set up `SFTTrainer` for the conversations.
 
 ```python
 from peft import LoraConfig
@@ -435,49 +311,36 @@ peft_config = LoraConfig(
     r=16,
     lora_alpha=32,
     lora_dropout=0.05,
-    # Attention, gated short convolutions, and MLP of the language
-    # model
-    target_modules=(
-        r".*language_model.*\."
-        r"(q_proj|k_proj|v_proj|o_proj|in_proj|out_proj|w1|w2|w3)"
-    ),
+    target_modules=r".*language_model.*\.(q_proj|k_proj|v_proj|o_proj|in_proj|out_proj|w1|w2|w3)",  # LM attention, convolutions, and MLP
     task_type="CAUSAL_LM",
 )
 ```
 
-With `assistant_only_loss=True`, `SFTTrainer` computes the loss on the assistant message only: the model learns to write the reasoning and the JSON, not to reproduce the system prompt. The chat template marks the assistant message for TRL with `{% generation %}`.
-
-The SFT settings that matter most:
-
-- `learning_rate=2e-4`: has the biggest effect on the result. LoRA uses a learning rate roughly ten times higher than full fine-tuning; lower it if the loss spikes.
-- `num_train_epochs=2`: two passes over the training receipts. One to three epochs is typical before overfitting starts.
-- `per_device_train_batch_size=4` and `gradient_accumulation_steps=4`: gives an effective batch size of 16; lower the per-device batch size and raise accumulation if you run out of memory.
-- `max_length=None`: never cuts a conversation, so a picture's vision tokens stay whole.
-- `gradient_checkpointing=True`: recomputes activations in the backward pass, which saves memory on the long image sequences.
+With `assistant_only_loss=True`, `SFTTrainer` computes the loss on the assistant message only, which the chat template marks with `{% generation %}`: the model learns to write the reasoning and the JSON, not to reproduce the system prompt.
 
 ```python
 from trl import SFTConfig, SFTTrainer
 
+# Set the configuration for SFT
 sft_config = SFTConfig(
     output_dir="./vision-sft-model",
-    num_train_epochs=2,
+    num_train_epochs=2,             # usually between 1 and 3 for SFT
     per_device_train_batch_size=4,
-    gradient_accumulation_steps=4,  # <- effective batch size of 16
+    gradient_accumulation_steps=4,  # effective batch size of 16
+    gradient_checkpointing=True,    # saves memory on the long image sequences
     learning_rate=2e-4,
     lr_scheduler_type="cosine",
-    warmup_steps=0.05,  # <- a float is a fraction of the total steps
-    # Never cut a conversation: a picture's vision tokens stay whole
-    max_length=None,
+    warmup_steps=0.05,              # fraction of the total steps
+    max_length=None,                # never cut a conversation, so vision tokens stay whole
     assistant_only_loss=True,
-    gradient_checkpointing=True,
     logging_steps=10,
     save_strategy="no",
     bf16=use_bf16,
-    # Float16 mixed precision with loss scaling, without bfloat16
-    fp16=not use_bf16,
+    fp16=not use_bf16,              # float16 if no bfloat16 support
     report_to="none",
 )
 
+# Define the trainer
 trainer = SFTTrainer(
     model=model,
     args=sft_config,
@@ -485,24 +348,27 @@ trainer = SFTTrainer(
     processing_class=processor,
     peft_config=peft_config,
 )
+
 trainer.model.print_trainable_parameters()
 ```
 
-Then launch training:
+### Step 5: Train the vision model with SFT
+
+Launch training:
 
 ```python
 trainer.train()
-peak_memory = torch.cuda.max_memory_reserved() / 1e9
-print(f"Peak GPU memory: {peak_memory:.1f} GB")
 ```
 
-Every 10 steps (`logging_steps=10`), the trainer logs the training `loss` and the `mean_token_accuracy`, the share of answer tokens the model predicts correctly. The loss should drop quickly in the first steps and then flatten out, while the accuracy rises. A loss that stays flat points to a problem in the data or the prompt format. For the full list of logged metrics, see [Logged metrics](https://huggingface.co/docs/trl/en/sft_trainer#logged-metrics) in the TRL docs.
+Then check the peak GPU memory the training used:
 
-### Step 5: Evaluate the fine-tuned model
+```python
+print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
+```
+
+### Step 6: Evaluate the fine-tuned model
 
 Run the same evaluation on the fine-tuned model.
-
-{/* TODO: add a before/after results table (valid JSON, field accuracy, exact match, output tokens) once the notebook has run. */}
 
 ```python
 finetuned = evaluate(trainer.model, batch_size=32)
@@ -510,58 +376,33 @@ show(baseline, "Before training")
 show(finetuned, "After training")
 ```
 
-To see what changed, run the original model and the fine-tuned model on the same test receipts. With LoRA, you don't need to load the original model again: `disable_adapter()` temporarily turns the adapter off. For each field, the code prints the gold value and both extractions, each marked `correct` or `wrong`.
+To see what changed, run the original model and the fine-tuned model on the same test receipts. With LoRA, you don't need to load the original model again: `disable_adapter()` temporarily turns the adapter off. For each field, the code prints the gold value and both extractions, each marked ✅ or ❌.
 
 ```python
 from IPython.display import display
 
 def cell(fields, path, gold_fields):
     if fields is None:
-        return "invalid JSON"
+        return "❌ invalid JSON"
     if path not in fields:
-        return "(missing)"
-    mark = (
-        "correct"
-        if path in gold_fields
-        and same(fields[path], gold_fields[path])
-        else "wrong"
-    )
+        return "❌ (missing)"
+    mark = "✅" if path in gold_fields and same(fields[path], gold_fields[path]) else "❌"
     return f"{mark} {json.dumps(fields[path], ensure_ascii=False)}"
 
 trainer.model.eval()
 for example in dataset["test"].select([3, 17, 42]):
-    image = example["image"]
     with trainer.model.disable_adapter():
-        (original_text,), _ = generate(trainer.model, [image])
-    (finetuned_text,), _ = generate(trainer.model, [image])
-
-    labels = json.loads(example["ground_truth"])["gt_parse"]
-    gold_fields = flatten(to_schema(labels))
-    original = parse_json(answer(original_text) or "")
-    finetuned_extraction = parse_json(answer(finetuned_text) or "")
-    original_fields = None
-    if original is not None:
-        original_fields = flatten(original)
-    finetuned_fields = None
-    if finetuned_extraction is not None:
-        finetuned_fields = flatten(finetuned_extraction)
-
-    display(image.resize((image.width * 400 // image.height, 400)))
-    finetuned_reasoning = finetuned_text.split("</think>")[0]
-    print(f"Fine-tuned reasoning:\n{finetuned_reasoning[:600]}\n")
-
-    header = f"{'field':<20} {'gold':<24} {'original':<30}"
-    print(f"{header} {'fine-tuned'}")
+        (original_text,), _ = generate(trainer.model, [example["image"]])
+    (finetuned_text,), _ = generate(trainer.model, [example["image"]])
+    gold_fields = flatten(to_schema(json.loads(example["ground_truth"])["gt_parse"]))
+    original, finetuned_extraction = parse_json(answer(original_text) or ""), parse_json(answer(finetuned_text) or "")
+    original_fields = flatten(original) if original is not None else None
+    finetuned_fields = flatten(finetuned_extraction) if finetuned_extraction is not None else None
+    display(example["image"].resize((example["image"].width * 400 // example["image"].height, 400)))
+    print(f"🧠 Fine-tuned reasoning:\n{finetuned_text.split('</think>')[0][:600]}\n")
+    print(f"{'field':<20} {'gold':<24} {'original':<30} {'fine-tuned'}")
     for path, gold_value in gold_fields.items():
-        gold_cell = json.dumps(gold_value, ensure_ascii=False)
-        original_cell = cell(original_fields, path, gold_fields)
-        finetuned_cell = cell(finetuned_fields, path, gold_fields)
-        print(
-            f"{path[:19]:<20}"
-            f" {gold_cell[:23]:<24}"
-            f" {original_cell[:29]:<30}"
-            f" {finetuned_cell[:36]}"
-        )
+        print(f"{path[:19]:<20} {json.dumps(gold_value, ensure_ascii=False)[:23]:<24} {cell(original_fields, path, gold_fields)[:29]:<30} {cell(finetuned_fields, path, gold_fields)[:36]}")
 ```
 
 And the summary over all the test receipts:
@@ -569,20 +410,13 @@ And the summary over all the test receipts:
 ```python
 print(f"{'':<16}{'original':>10}{'fine-tuned':>12}")
 for metric in ["valid_json", "field_accuracy", "exact_match"]:
-    before = baseline[metric]
-    after = finetuned[metric]
-    print(f"{metric:<16}{before:>10.1%}{after:>12.1%}")
-
-before = baseline["tokens"]
-after = finetuned["tokens"]
-print(f"{'output tokens':<16}{before:>10.0f}{after:>12.0f}")
+    print(f"{metric:<16}{baseline[metric]:>10.1%}{finetuned[metric]:>12.1%}")
+print(f"{'output tokens':<16}{baseline['tokens']:>10.0f}{finetuned['tokens']:>12.0f}")
 ```
 
-### Step 6: Save and merge the model
+### Step 7: Save and merge the model
 
-Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one, and you can [export it](/lfm/fine-tuning/overview#step-4-export-and-deploy) to GGUF, MLX, or ONNX for deployment.
-
-You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. GGUF, MLX, and ONNX expect a single set of weights, so merge for those. Always merge into the base model in 16-bit, even if you trained with QLoRA: merging into 4-bit weights loses precision.
+Save the LoRA adapter, then merge it into the base weights.
 
 ```python
 trainer.save_model("./vision-sft-model-lora")
@@ -593,7 +427,9 @@ merged_model.save_pretrained(output_dir)
 processor.save_pretrained(output_dir)
 print(f"Merged model saved to: {output_dir}")
 
-# To push the merged model to the Hugging Face Hub, uncomment:
+# To push the merged model to the Hugging Face Hub, log in and uncomment:
+# from huggingface_hub import login
+# login()
 # merged_model.push_to_hub("your-username/vision-sft-model")
 # processor.push_to_hub("your-username/vision-sft-model")
 ```
@@ -608,20 +444,12 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
 
 <CardGroup cols={2}>
 
-<Card title="Export and deploy" icon="rocket" iconType="light" href="/deployment/overview">
-  Convert the merged model to GGUF, MLX, or ONNX.
-</Card>
-
 <Card title="Vision: RLVR" icon="check-double" iconType="light" href="/lfm/fine-tuning/model-type/vision-rlvr">
-  Refine a vision model with rewards you can check in code.
+  Refine image answers with rewards you can check in code.
 </Card>
 
-<Card title="Supervised fine-tuning (SFT)" icon="graduation-cap" iconType="light" href="/lfm/fine-tuning/techniques/sft">
-  How SFT works, with a text model.
-</Card>
-
-<Card title="Data preparation" icon="table" iconType="light" href="/lfm/fine-tuning/datasets">
-  Format your own image data for SFT.
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
+  Convert the merged model to GGUF, MLX, or ONNX and deploy it.
 </Card>
 
 </CardGroup>

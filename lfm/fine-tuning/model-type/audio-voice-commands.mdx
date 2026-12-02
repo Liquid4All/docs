@@ -16,7 +16,7 @@ description: "Fine-tune LFM audio language models on speech with supervised fine
 
 Compared with SFT on a text model, the training examples hold recordings. The processor turns each recording into audio features, which the audio encoder maps to embeddings in the language model's input. The training usually leaves the audio encoder frozen and adapts only the language model.
 
-## Fine-tune an audio LFM with SFT
+## Fine-tune LFM3-Audio with SFT
 
 This guide trains an audio model to map spoken smart-home commands directly to function calls: audio in, function call out, with no separate speech-to-text step.
 
@@ -25,17 +25,20 @@ This guide trains an audio model to map spoken smart-home commands directly to f
 → HassTurnOn|$area=living room|$domain=fan
 ```
 
-It uses the task and data of the cookbook's [voice assistant example](https://github.com/Liquid4All/cookbook/tree/main/examples/voice-assistant). It trains the language model with the Transformers `Trainer` and [LoRA](/lfm/fine-tuning/overview#choose-the-technique), with the audio encoder frozen, and measures format compliance, function-name accuracy, and exact match on a held-out set before and after training.
+It uses the task and data of the cookbook's [voice assistant example](https://github.com/Liquid4All/cookbook/tree/main/examples/voice-assistant). It trains the language model with the Transformers `Trainer` and LoRA, with the audio encoder frozen, and measures format compliance, function-name accuracy, and exact match on a held-out set before and after training.
 
-### Preparation
+### Prerequisites
+
+- **GPU runtime**: in Colab, select a GPU in **Runtime** > **Change runtime type**. An A100 is recommended; the GPU needs bfloat16 support.
+- **Hugging Face account (optional)**: only needed to push the fine-tuned model to the Hugging Face Hub in Step 7.
+
+### Installation & Setup
 
 Install the libraries.
 
 ```python
-%pip install -qqq --progress-bar off \
-    "transformers==5.20.2" "torchao==0.18.0" accelerate \
-    datasets peft librosa \
-    soundfile
+%pip install -qqq "transformers==5.20.2" peft accelerate datasets "torchao==0.18.0"
+%pip install -qqq librosa soundfile
 ```
 
 ```python
@@ -48,43 +51,40 @@ print(f"Transformers version: {transformers.__version__}")
 print(f"PEFT version: {peft.__version__}")
 ```
 
-<Note>
-  **Hardware**: the code runs on a single GPU with bfloat16 support; an A100 is recommended. One epoch over two shards of the dataset takes about 10 minutes on an A100. You also need a Hugging Face account to download the model and the dataset. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
-  {/* TODO: add the peak GPU memory printed by the training cell once the notebook has run. */}
-</Note>
-
 ### Step 1: Load the audio model and processor
 
 Load the model and its processor. The answers in this guide are text only: the processor also loads the audio codec, which the model uses for speech output, but this guide never uses it.
 
 ```python
-from transformers import (
-    AutoModelForMultimodalLM,
-    AutoProcessor,
-)
+from transformers import AutoModelForMultimodalLM, AutoProcessor
 
 model_id = "LiquidAI/LFM3-Audio-2B"
 
-# Audio support isn't in a Transformers release yet: keep
-# trust_remote_code=True until it is.
-processor = AutoProcessor.from_pretrained(
-    model_id, trust_remote_code=True
-)
+# Load the model and processor
 model = AutoModelForMultimodalLM.from_pretrained(
     model_id,
     dtype=torch.bfloat16,
-    device_map="cuda",
-    trust_remote_code=True,
+    device_map="cuda",  # load the weights onto the GPU
+    trust_remote_code=True,  # Audio support requires custom code
 )
+
+processor = AutoProcessor.from_pretrained(
+    model_id,
+    trust_remote_code=True,  # Audio support requires custom code
+)
+
+print(f"Parameters: {model.num_parameters():,}")
 ```
 
 ### Step 2: Prepare and format the audio dataset for SFT
 
-For the audio dataset format and how to build your own, see the Audio input tab in [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft).
-
-[OHF-Voice](https://huggingface.co/datasets/Paulescu/OHF-Voice-audio-20260504) holds 55k recorded Home Assistant commands paired with their function call, across 41 functions (timers, lights, climate, media, shopping lists, ...). The full training split has 52k samples in 16 shards of about 470 MB. Two shards (about 6,600 samples) are enough to learn the task; add more for better accuracy on rare functions. For your own commands, most SFT runs use 500 to 5,000 examples; see [How much data](/lfm/fine-tuning/datasets#how-much-data). The evaluation draws up to 10 samples per function from the test split, about 400 samples in total.
+Load the [Paulescu/OHF-Voice-audio-20260504](https://huggingface.co/datasets/Paulescu/OHF-Voice-audio-20260504) dataset, with 6,568 recorded Home Assistant commands and their function calls. The dataset holds 55k such commands across 41 functions (timers, lights, climate, media, shopping lists, ...). The full training split has 52k samples in 16 shards of about 470 MB. Two shards (6,568 samples) are enough to learn the task; add more for better accuracy on rare functions. The evaluation draws up to 10 samples per function from the test split, about 400 samples in total.
 
 Each sample holds the recording (WAV bytes), the function call, and the transcript of the command, which the code only uses for display.
+
+For more information on dataset formatting, refer to the [Dataset guide](/lfm/fine-tuning/datasets).
+
+Load the first two training shards and the test split:
 
 ```python
 import collections
@@ -98,25 +98,15 @@ from IPython.display import Audio, display
 
 TRAIN_SHARDS = 2
 dataset_id = "Paulescu/OHF-Voice-audio-20260504"
-train_files = [
-    f"data/train-{i:05d}-of-00016.parquet"
-    for i in range(TRAIN_SHARDS)
-]
-# verification_mode="no_checks": the code loads a subset of the
-# files, which doesn't match the split sizes in the dataset card
-train_raw = load_dataset(
-    dataset_id,
-    data_files={"train": train_files},
-    split="train",
-    verification_mode="no_checks",
-)
-test_raw = load_dataset(
-    dataset_id,
-    data_files={"test": "data/test-00000-of-00001.parquet"},
-    split="test",
-    verification_mode="no_checks",
-)
+train_files = [f"data/train-{i:05d}-of-00016.parquet" for i in range(TRAIN_SHARDS)]
+# verification_mode="no_checks": the code loads a subset of the files, which doesn't match the split sizes in the dataset card
+train_raw = load_dataset(dataset_id, data_files={"train": train_files}, split="train", verification_mode="no_checks")
+test_raw = load_dataset(dataset_id, data_files={"test": "data/test-00000-of-00001.parquet"}, split="test", verification_mode="no_checks")
+```
 
+Keep the recording, the function call, and the transcript of each sample, and draw the evaluation subset from the test split:
+
+```python
 def flatten(row):
     return {
         "wav": row["audio_chat"][0]["content"][0]["audio"],
@@ -124,97 +114,77 @@ def flatten(row):
         "transcript": row["text_chat"][0]["content"][0]["text"],
     }
 
-train_raw = train_raw.map(
-    flatten, remove_columns=train_raw.column_names
-)
+train_raw = train_raw.map(flatten, remove_columns=train_raw.column_names)
 test_raw = test_raw.map(flatten, remove_columns=test_raw.column_names)
 
 # Stratified evaluation subset: up to 10 samples per function
 by_function = collections.defaultdict(list)
 for i, target in enumerate(test_raw["target"]):
-    function_name = target.split("|")[0]
-    by_function[function_name].append(i)
-
+    by_function[target.split("|")[0]].append(i)
 rng = random.Random(0)
-eval_indices = []
-for indices in by_function.values():
-    eval_indices += rng.sample(indices, min(10, len(indices)))
-eval_raw = test_raw.select(sorted(eval_indices))
+eval_raw = test_raw.select(sorted(i for idx in by_function.values() for i in rng.sample(idx, min(10, len(idx)))))
 
 print(f"Train samples: {len(train_raw)}")
-print(
-    f"Eval samples: {len(eval_raw)}"
-    f" across {len(by_function)} functions"
-)
+print(f"Eval samples: {len(eval_raw)} across {len(by_function)} functions")
+```
+
+Look at a few training examples, and listen to them:
+
+```python
 for row in train_raw.select(range(3)):
     print(f"\n{row['transcript']!r}\n{row['target']}")
     display(Audio(row["wav"]))
 ```
 
-The recording is the whole user turn, and the function call is the assistant's answer. A short system prompt names the task. Train with the exact system prompt you use in production; see **Do I need a system prompt?** in [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft). The recordings are 24 kHz, and the code resamples them to the 16 kHz the audio encoder expects. You don't apply the chat template or add `<|startoftext|>` yourself: the processor does both. See [Before you train](/lfm/fine-tuning/datasets#before-you-train).
+The recording is the whole user turn, and the function call is the assistant's answer. A short system prompt names the task. The recordings are 24 kHz, and the code resamples them to the 16 kHz the audio encoder expects.
+
+Convert each sample to a conversation, with the recording in the user turn and the function call as the assistant's answer:
+
+```json
+{
+  "messages": [
+    {"role": "system", "content": "<system prompt>"},
+    {"role": "user", "content": [
+      {"type": "audio", "audio": "<16 kHz mono waveform>"}
+    ]},
+    {"role": "assistant", "content": "<function call>"}
+  ]
+}
+```
 
 ```python
-SYSTEM_PROMPT = (
-    "Convert the spoken command into a Home Assistant function call."
-)
+SYSTEM_PROMPT = "Convert the spoken command into a Home Assistant function call."
 
 def load_16k(wav_bytes):
     wav, sr = sf.read(io.BytesIO(wav_bytes), dtype="float32")
     return librosa.resample(wav, orig_sr=sr, target_sr=16_000)
 
 def format_sample(row, with_answer=True):
-    audio = load_16k(row["wav"])
     conversation = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {
-            "role": "user",
-            "content": [{"type": "audio", "audio": audio}],
-        },
+        {"role": "user", "content": [{"type": "audio", "audio": load_16k(row["wav"])}]},
     ]
     if with_answer:
-        conversation.append(
-            {"role": "assistant", "content": row["target"]}
-        )
+        conversation.append({"role": "assistant", "content": row["target"]})
     return conversation
 
-print(
-    processor.apply_chat_template(
-        format_sample(train_raw[0]), tokenize=False
-    )
-)
+print(processor.apply_chat_template(format_sample(train_raw[0]), tokenize=False))
 ```
 
 The collate function builds the training batches. The processor renders a batch of conversations, computes the log-mel features of each recording, and expands every `<|audio|>` placeholder to its audio embeddings. Training uses the answer only: every token up to and including the assistant header is masked with `-100`. The recordings are decoded on the fly, so the dataset stays small in memory.
 
 ```python
-prompt = processor.apply_chat_template(
-    format_sample(train_raw[0], with_answer=False),
-    add_generation_prompt=True,
-    tokenize=False,
-)
-header_start = prompt.rindex("<|im_start|>")
-header_text = prompt[header_start:]
-ASSISTANT_HEADER = processor.tokenizer(
-    header_text, add_special_tokens=False
-)["input_ids"]
+prompt = processor.apply_chat_template(format_sample(train_raw[0], with_answer=False), add_generation_prompt=True, tokenize=False)
+ASSISTANT_HEADER = processor.tokenizer(prompt[prompt.rindex("<|im_start|>"):], add_special_tokens=False)["input_ids"]
 
 def answer_start(ids):
-    """Position of the first answer token, after the last header."""
+    """Position of the first answer token, after the last assistant header."""
     n = len(ASSISTANT_HEADER)
-    start = None
-    for i in range(len(ids) - n + 1):
-        end = i + n
-        if ids[i:end] == ASSISTANT_HEADER:
-            start = end
-    return start
+    return max(i for i in range(len(ids) - n + 1) if ids[i:i + n] == ASSISTANT_HEADER) + n
 
 def collate_fn(rows):
     batch = processor.apply_chat_template(
-        [format_sample(row) for row in rows],
-        tokenize=True,
-        return_dict=True,
-        return_tensors="pt",
-        processor_kwargs={"padding": True},
+        [format_sample(row) for row in rows], tokenize=True, return_dict=True, return_tensors="pt", processor_kwargs={"padding": True}
     )
     labels = torch.full_like(batch["input_ids"], -100)
     for i, ids in enumerate(batch["input_ids"].tolist()):
@@ -226,16 +196,12 @@ def collate_fn(rows):
 
 batch = collate_fn([train_raw[0], train_raw[1]])
 print({key: tuple(value.shape) for key, value in batch.items()})
-for ids, row_labels in zip(batch["input_ids"], batch["labels"]):
-    supervised = ids[row_labels != -100]
-    print(
-        "Supervised tokens:", processor.tokenizer.decode(supervised)
-    )
+print("Supervised tokens:", [processor.tokenizer.decode(ids[labels != -100]) for ids, labels in zip(batch["input_ids"], batch["labels"])])
 ```
 
 ### Step 3: Evaluate the base model
 
-Generate a function call for each evaluation recording, with greedy decoding, and score it with three layered metrics:
+Before training, evaluate how well the model turns the spoken commands into function calls. Generate a function call for each evaluation recording, with greedy decoding, and score it with three layered metrics:
 
 - **Format**: the output parses as `Function|$key=value|...`.
 - **Function**: the function name is right.
@@ -248,17 +214,11 @@ import re
 from tqdm.auto import tqdm
 
 def parse(call):
-    """(function, arguments) of a call, or None if it doesn't parse.
-
-    A call looks like Function|$key=value|...
-    """
+    """(function, arguments) of a call like Function|$key=value|..., or None if it doesn't parse."""
     parts = call.strip().split("|")
-    name, arguments = parts[0], parts[1:]
-    if not re.fullmatch(r"[A-Za-z]+", name):
+    if not re.fullmatch(r"[A-Za-z]+", parts[0]) or any(not re.fullmatch(r"\$[^=|]+=.*", p) for p in parts[1:]):
         return None
-    if any(not re.fullmatch(r"\$[^=|]+=.*", a) for a in arguments):
-        return None
-    return name, dict(a[1:].split("=", 1) for a in arguments)
+    return parts[0], dict(p[1:].split("=", 1) for p in parts[1:])
 
 @torch.inference_mode()
 def evaluate(model, show=5):
@@ -266,129 +226,97 @@ def evaluate(model, show=5):
     for k, row in enumerate(tqdm(eval_raw, desc="Evaluating")):
         inputs = processor.apply_chat_template(
             format_sample(row, with_answer=False),
-            add_generation_prompt=True,
-            tokenize=True,
-            return_dict=True,
-            return_tensors="pt",
+            add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt",
         ).to(model.device)
-        outputs = model.generate(
-            **inputs,
-            max_new_tokens=64,
-            do_sample=False,
-            suppress_mixed=True,
-            suppress_audio_out=True,
-        )
-        prompt_length = inputs["input_ids"].shape[1]
-        answer = outputs.sequences[0, prompt_length:]
-        prediction = processor.decode(
-            answer, skip_special_tokens=True
-        ).strip()
+        outputs = model.generate(**inputs, max_new_tokens=64, do_sample=False, suppress_mixed=True, suppress_audio_out=True)
+        prediction = processor.decode(outputs.sequences[0, inputs["input_ids"].shape[1]:], skip_special_tokens=True).strip()
         if k < show:
-            print(f"   {row['transcript']!r}")
-            print(f"      → {prediction!r}")
-            print(f"      {row['target']!r}")
+            print(f"   🎙️ {row['transcript']!r}\n      → {prediction!r}\n      ✅ {row['target']!r}")
         predicted, expected = parse(prediction), parse(row["target"])
-        right_function = (
-            predicted is not None and predicted[0] == expected[0]
-        )
         scores["format"] += predicted is not None
-        scores["function"] += right_function
+        scores["function"] += predicted is not None and predicted[0] == expected[0]
         scores["exact"] += predicted == expected
-    return {
-        metric: scores[metric] / len(eval_raw)
-        for metric in ("format", "function", "exact")
-    }
+    return {metric: scores[metric] / len(eval_raw) for metric in ("format", "function", "exact")}
 
 def report(name, scores):
-    print(
-        f"{name:8s}"
-        f" format {scores['format']:6.1%}"
-        f"   function {scores['function']:6.1%}"
-        f"   exact match {scores['exact']:6.1%}"
-    )
+    print(f"{name:8s} format {scores['format']:6.1%}   function {scores['function']:6.1%}   exact match {scores['exact']:6.1%}")
 
 scores_before = evaluate(model)
 report("before", scores_before)
 ```
 
-Without fine-tuning, the model has never seen this function vocabulary or the pipe-delimited format, so it typically just transcribes the command. Fine-tuning bakes the 41 function signatures into the weights.
-
-### Step 4: Train the audio model with SFT
-
-Training takes two steps: add the LoRA adapter, then run the Transformers `Trainer` with the collate function from Step 2. Unlike `SFTTrainer`, the `Trainer` doesn't apply the chat template or mask the prompt: the collate function does both, and the `Trainer` trains on the loss the model returns. For how to choose the adapter settings, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
+### Step 4: Configure the trainer for SFT
 
 In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The audio encoder uses some of the same names, so the code selects the language model's layers with a regular expression and leaves the audio encoder frozen.
 
+Configure the LoRA adapter, then set up the Transformers `Trainer` for the voice-command dataset.
+
 ```python
-from peft import LoraConfig, get_peft_model
+from peft import LoraConfig
 
 peft_config = LoraConfig(
     r=16,
     lora_alpha=32,
     lora_dropout=0.05,
     bias="none",
+    target_modules=r"model\.language_model\..*\.(q_proj|k_proj|v_proj|o_proj|in_proj|out_proj|w1|w2|w3)",  # LM attention, convolutions, and MLP
     task_type="CAUSAL_LM",
-    # Attention, gated short convolutions, and MLP of the language
-    # model
-    target_modules=(
-        r"model\.language_model\..*\."
-        r"(q_proj|k_proj|v_proj|o_proj|in_proj|out_proj|w1|w2|w3)"
-    ),
 )
-
-model = get_peft_model(model, peft_config)
-model.print_trainable_parameters()
 ```
 
-The SFT settings that matter most:
-
-- `learning_rate=2e-4`: has the biggest effect on the result. LoRA uses a learning rate roughly ten times higher than full fine-tuning; lower it if the loss spikes.
-- `num_train_epochs=1`: one pass over the two shards is enough to learn the task.
-- `per_device_train_batch_size=16`: lower it if you run out of memory.
-- `remove_unused_columns=False`: keeps the raw columns, because the collate function builds the batches from them.
+Unlike `SFTTrainer`, the `Trainer` doesn't apply the chat template or mask the prompt: the collate function from Step 2 does both, so the loss covers the function call only.
 
 ```python
+from peft import get_peft_model
 from transformers import Trainer, TrainingArguments
 
+# Set the configuration for SFT
 training_args = TrainingArguments(
     output_dir="./audio-sft-model",
-    num_train_epochs=1,
-    per_device_train_batch_size=16,
+    num_train_epochs=1,              # one pass over the two shards is enough to learn the task
+    per_device_train_batch_size=16,  # lower it if you run out of memory
     learning_rate=2e-4,
     lr_scheduler_type="cosine",
     warmup_steps=20,
     logging_steps=20,
     save_strategy="no",
     bf16=True,
-    # The collate function builds the batches from the raw columns
-    remove_unused_columns=False,
+    remove_unused_columns=False,     # collate_fn needs the raw columns
     dataloader_num_workers=2,
     report_to="none",
 )
 
+# Add the LoRA adapter to the model
+model = get_peft_model(model, peft_config)
+
+# Define the trainer
 trainer = Trainer(
     model=model,
     args=training_args,
     train_dataset=train_raw,
     data_collator=collate_fn,
 )
+
+trainer.model.print_trainable_parameters()
 ```
 
-Then launch training:
+### Step 5: Train the audio model with SFT
+
+Launch training:
 
 ```python
 trainer.train()
-peak_memory = torch.cuda.max_memory_reserved() / 1e9
-print(f"Peak GPU memory: {peak_memory:.1f} GB")
 ```
 
-Every 20 steps (`logging_steps=20`), the trainer logs the training `loss`. It should drop quickly in the first steps and then flatten out. A loss that stays flat points to a problem in the data or the masking.
+Then check the peak GPU memory the training used:
 
-### Step 5: Evaluate the fine-tuned model
+```python
+print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
+```
+
+### Step 6: Evaluate the fine-tuned model
 
 Run the same evaluation on the fine-tuned model.
-
-{/* TODO: add a before/after results table (format, function, exact match) once the notebook has run. */}
 
 ```python
 model.eval()
@@ -397,11 +325,9 @@ report("before", scores_before)
 report("after", scores_after)
 ```
 
-### Step 6: Save and merge the model
+### Step 7: Save and merge the model
 
-Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one.
-
-You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. Formats like GGUF expect a single set of weights, so merge for those. See [Export and deploy](/lfm/fine-tuning/overview#step-4-export-and-deploy).
+Save the LoRA adapter, then merge it into the base weights.
 
 ```python
 model.save_pretrained("./audio-sft-model-lora")
@@ -412,7 +338,9 @@ merged_model.save_pretrained(output_dir)
 processor.save_pretrained(output_dir)
 print(f"Merged model saved to: {output_dir}")
 
-# To push the merged model to the Hugging Face Hub, uncomment:
+# To push the merged model to the Hugging Face Hub, log in and uncomment:
+# from huggingface_hub import login
+# login()
 # merged_model.push_to_hub("your-username/audio-sft-model")
 # processor.push_to_hub("your-username/audio-sft-model")
 ```
@@ -427,20 +355,12 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
 
 <CardGroup cols={2}>
 
+<Card title="Audio: TTS (new voice)" icon="waveform-lines" iconType="light" href="/lfm/fine-tuning/model-type/audio-new-voice">
+  Teach the audio model a new speaking voice.
+</Card>
+
 <Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
-  Convert the merged model for deployment.
-</Card>
-
-<Card title="Audio: New voice" icon="microphone" iconType="light" href="/lfm/fine-tuning/model-type/audio-new-voice">
-  Teach the model a new speaking voice.
-</Card>
-
-<Card title="Supervised fine-tuning (SFT)" icon="graduation-cap" iconType="light" href="/lfm/fine-tuning/techniques/sft">
-  How SFT works, with a text model.
-</Card>
-
-<Card title="Data preparation" icon="table" iconType="light" href="/lfm/fine-tuning/datasets">
-  Format your own audio data for SFT.
+  Convert the merged model to GGUF, MLX, or ONNX and deploy it.
 </Card>
 
 </CardGroup>

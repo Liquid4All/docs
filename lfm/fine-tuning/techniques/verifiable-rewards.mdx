@@ -14,7 +14,7 @@ description: "Fine-tune LFM models with reinforcement learning from verifiable r
 
 **Reinforcement learning from verifiable rewards (RLVR)** trains a model on its own answers, scored by a check in code instead of by written examples. **Use RLVR when** you can check an answer automatically but writing out good answers is hard or expensive: tool calls compared with known calls, math with a known result, code that must pass tests, or output that must follow a format. The training data only needs prompts and whatever the check needs, not full demonstrations.
 
-RLVR only reinforces what the model already does some of the time, so run [supervised fine-tuning](/lfm/fine-tuning/techniques/sft) first when the model almost never gets the task right. It also costs more per prompt than SFT, because every training step generates several answers for each prompt. For behavior that is easier to judge than to check in code, such as tone, use [preference optimization](/lfm/fine-tuning/techniques/preference-tuning).
+RLVR only reinforces what the model already does some of the time, so it needs a model that gets the task right now and then. It also costs more per prompt than training on written examples, because every training step generates several answers for each prompt.
 
 ## How reinforcement learning from verifiable rewards works
 
@@ -55,22 +55,23 @@ Group Relative Policy Optimization (GRPO) is the most common RLVR algorithm. For
 
 Because the baseline is the group itself, GRPO needs no separate value model, which older methods like PPO train alongside the model. A small penalty keeps the trained model close to the original one. When every answer in a group gets the same reward, there's nothing to compare, so a good reward also tells partly right answers apart.
 
-## Fine-tune LFM with RLVR
+## Fine-tune LFM3 with RLVR
 
 This guide trains a model as a phone assistant that picks among 108 tools: calendar, alarms, messages, email, maps, music, settings, smart home, payments, and more. For every request, the model has to pick the right tools among many lookalikes (a text message or a chat message? a timer or a sleep timer?), fill their arguments correctly, ask for missing details, and answer directly when no tool applies.
 
-It trains with GRPO from [TRL](https://github.com/huggingface/trl) and [LoRA](/lfm/fine-tuning/overview#choose-the-technique). There is no supervised warm start, because the model already gets some requests right: it learns from a reward that compares its tool calls with verified gold calls. The guide measures exact-match accuracy before and after training, on requests that use the training tools and on 10 tools that never appear in training.
+It trains with GRPO from [TRL](https://github.com/huggingface/trl) and LoRA. There is no supervised warm start, because the model already gets some requests right: it learns from a reward that compares its tool calls with verified gold calls. The guide measures exact-match accuracy before and after training, on requests that use the training tools and on 10 tools that never appear in training.
 
-### Preparation
+### Prerequisites
+
+- **GPU runtime**: in Colab, select a GPU in **Runtime** > **Change runtime type**. An A100 is recommended, because generation dominates the cost of RL.
+- **Hugging Face account (optional)**: only needed to push the fine-tuned model to the Hugging Face Hub in Step 7.
+
+### Installation & Setup
 
 Install the libraries, pinned to the versions this guide was tested with. Transformers supports LFM3 natively from version 5.23.0.
 
 ```python
-%pip install -qqq --progress-bar off \
-    "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" \
-    "trl==1.16.0" "transformers==5.24.1" "peft==0.21.2" \
-    "accelerate==1.15.0" "datasets==5.1.0" "huggingface-hub==2.3.0" \
-    "tokenizers==0.23.3" "safetensors==0.8.0"
+%pip install -qqq "transformers==5.24.1" "trl==1.16.0" "peft==0.21.2" "accelerate==1.15.0" "datasets==5.1.0" "bitsandbytes==0.50.2" "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" "huggingface-hub==2.3.0" "tokenizers==0.23.3" "safetensors==0.8.0"
 ```
 
 ```python
@@ -85,98 +86,95 @@ print(f"Transformers version: {transformers.__version__}")
 print(f"TRL version: {trl.__version__}")
 print(f"PEFT version: {peft.__version__}")
 
-# The model is released in bfloat16. GPUs without bfloat16 support,
-# like the T4, load it in float16 instead: the conversion is exact
-# for almost every weight, and the LoRA adapters train in float32
-# either way.
+# This model is released in bfloat16. GPUs without bfloat16 support, like the T4, load it in float16 instead:
+# the conversion is exact for almost every weight, and the LoRA adapters train in float32 either way.
 use_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
 dtype = torch.bfloat16 if use_bf16 else torch.float16
 print(f"Precision: {dtype}")
 ```
-
-<Note>
-  **Hardware**: generation dominates the cost of RL, so a Colab A100 GPU is recommended. GPUs without bfloat16 support train in float16. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
-  {/* TODO: add the peak GPU memory printed by the training cell once the notebook has run. */}
-</Note>
 
 ### Step 1: Load the model
 
 Load the model and its tokenizer. Set `padding_side="left"` so batched generation continues each prompt right where it ends.
 
 ```python
-from transformers import (
-    AutoModelForCausalLM,
-    AutoTokenizer,
-    BitsAndBytesConfig,
-)
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
 model_id = "LiquidAI/LFM3-1.7B"
 
-tokenizer = AutoTokenizer.from_pretrained(
-    model_id, padding_side="left"
-)
+# Load the model and tokenizer
 model = AutoModelForCausalLM.from_pretrained(
     model_id,
     dtype=dtype,
-    device_map="auto",
-    # QLoRA: load the frozen weights in 4-bit (needs bitsandbytes)
-    # quantization_config=BitsAndBytesConfig(load_in_4bit=True),
+    device_map="cuda",  # load the weights onto the GPU
+    # quantization_config=BitsAndBytesConfig(load_in_4bit=True),  # for QLoRA
 )
+
+tokenizer = AutoTokenizer.from_pretrained(
+    model_id,
+    padding_side="left",
+)
+
+print(f"Parameters: {model.num_parameters():,}")
 ```
 
 ### Step 2: Prepare and format the dataset for RLVR
 
-GRPO needs prompts and the data to check each answer, not written answers. For the format and how to build your own, see [Prompt-only datasets (GRPO)](/lfm/fine-tuning/datasets#prompt-only-datasets-grpo).
-
-The dataset comes with the tool catalog (`tools.json`, standard function schemas) and, for the reward, the way each argument is compared with the gold value (`scoring.json`).
-
-```python
-from collections import Counter
-from datasets import load_dataset
-from huggingface_hub import hf_hub_download
-
-dataset_id = "LiquidAI/phone-assistant-tools"
-tools_path = hf_hub_download(
-    dataset_id, "tools.json", repo_type="dataset"
-)
-scoring_path = hf_hub_download(
-    dataset_id, "scoring.json", repo_type="dataset"
-)
-tools = json.load(open(tools_path))
-kinds = json.load(open(scoring_path))
-
-print(f"{len(tools)} tools, for example:")
-for tool in tools[:3]:
-    print(json.dumps(tool["function"], ensure_ascii=False)[:300])
-```
-
-Each example is a user request with the phone's date, time, and locale, and the gold calls. The requests are in 16 languages, and the gold dates and times were computed in code from the context. The splits are:
+Load the [LiquidAI/phone-assistant-tools](https://huggingface.co/datasets/LiquidAI/phone-assistant-tools) dataset, with 2,500 training requests to a phone assistant, each with the phone's date, time, and locale, and the gold tool calls. GRPO needs prompts and the data to check each answer, not written answers. The requests are in 16 languages, and the gold dates and times were computed in code from the context. The splits are:
 
 - `train`: 2,500 requests, which use 98 of the 108 tools
 - `test`: requests that use the same 98 tools
 - `test_unseen`: requests for the 10 held-out tools, which are in every prompt but never the right answer in training. Five of them are lookalikes of training tools (`draft_email` vs `send_email`, `set_sleep_timer` vs `set_timer`, ...).
 - `showcase`: a few hand-checked examples from `test_unseen`
 
-The categories cover what an assistant has to get right: one call, several calls, lookalike traps, no tool needed, a missing detail to ask about, and requests that are only partly possible. GRPO learns from its own answers, so a few hundred prompts can be enough; see [How much data](/lfm/fine-tuning/datasets#how-much-data).
+The categories cover what an assistant has to get right: one call, several calls, lookalike traps, no tool needed, a missing detail to ask about, and requests that are only partly possible.
+
+For more information on dataset formatting, refer to the [Dataset guide](/lfm/fine-tuning/datasets).
 
 ```python
+from collections import Counter
+from datasets import load_dataset
+
+dataset_id = "LiquidAI/phone-assistant-tools"
 dataset = load_dataset(dataset_id)
 print(dataset)
 print(Counter(dataset["train"]["category"]))
+```
 
+The dataset comes with the tool catalog (`tools.json`, standard function schemas) and, for the reward, the way each argument is compared with the gold value (`scoring.json`):
+
+```python
+from huggingface_hub import hf_hub_download
+
+tools = json.load(open(hf_hub_download(dataset_id, "tools.json", repo_type="dataset")))
+kinds = json.load(open(hf_hub_download(dataset_id, "scoring.json", repo_type="dataset")))
+
+print(f"{len(tools)} tools, for example:")
+for tool in tools[:3]:
+    print(json.dumps(tool["function"], ensure_ascii=False)[:300])
+```
+
+Look at two training examples, one with several calls and one with a missing detail to ask about:
+
+```python
 for category in ["multi", "clarify"]:
-    example = next(
-        e for e in dataset["train"] if e["category"] == category
-    )
-    when = example["context"]["datetime"]
-    print(f"\n{category} ({example['language']}, {when}):")
-    print(example["request"])
+    example = next(e for e in dataset["train"] if e["category"] == category)
+    print(f"\n{category} ({example['language']}, {example['context']['datetime']}): {example['request']}")
     print(f"Gold calls: {example['calls']}")
 ```
 
-The system prompt holds the rules and the context, and the chat template adds the 108 tool schemas (about 8,000 tokens). Train with the exact system prompt you use in production; see **Do I need a system prompt?** in [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft). The model writes tool calls in XML, and the tokenizer knows how to parse them back into structured calls with `tokenizer.parse_response`.
+The system prompt holds the rules and the context, and the chat template adds the 108 tool schemas (about 8,000 tokens). LFM3 writes tool calls in XML, and the tokenizer knows how to parse them back into structured calls with `tokenizer.parse_response`.
 
-This guide uses the model's non-reasoning mode (`enable_thinking=False`). Since every prompt carries the same catalog, the code renders the prompts itself and gives TRL plain text prompts. Otherwise, leave the chat template to the trainer and don't add `<|startoftext|>` yourself; see [Before you train](/lfm/fine-tuning/datasets#before-you-train). To train with thinking on instead, leave `enable_thinking` on and raise `max_completion_length` so the reasoning fits; see the Thinking tab in [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft).
+This guide uses LFM3's non-reasoning mode (`enable_thinking=False`). Since every prompt carries the same catalog, the code renders the prompts itself and gives TRL plain text prompts.
+
+Convert each example to the prompt-only format, with the prompt rendered as text and the gold calls in their own column for the reward function (Step 4 applies `build_prompt` to the training set):
+
+```json
+{
+  "prompt": "<system prompt, tool schemas, and request, rendered with the chat template>",
+  "calls": "<gold calls as a JSON string>"
+}
+```
 
 ```python
 from datetime import datetime
@@ -194,27 +192,12 @@ Rules:
 
 def build_prompt(example):
     now = datetime.fromisoformat(example["context"]["datetime"])
-    system = SYSTEM_PROMPT.format(
-        weekday=now.strftime("%A"),
-        date=now.strftime("%Y-%m-%d"),
-        time=now.strftime("%H:%M"),
-        **example["context"],
-    )
-    messages = [
-        {"role": "system", "content": system},
-        {"role": "user", "content": example["request"]},
-    ]
-    return tokenizer.apply_chat_template(
-        messages,
-        tools=tools,
-        add_generation_prompt=True,
-        tokenize=False,
-        enable_thinking=False,
-    )
+    system = SYSTEM_PROMPT.format(weekday=now.strftime("%A"), date=now.strftime("%Y-%m-%d"), time=now.strftime("%H:%M"), **example["context"])
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": example["request"]}]
+    return tokenizer.apply_chat_template(messages, tools=tools, add_generation_prompt=True, tokenize=False, enable_thinking=False)
 
 prompt = build_prompt(dataset["train"][0])
-prompt_ids = tokenizer(prompt, add_special_tokens=False).input_ids
-print(f"Prompt length: {len(prompt_ids):,} tokens")
+print(f"Prompt length: {len(tokenizer(prompt, add_special_tokens=False).input_ids):,} tokens")
 print(prompt[-1200:])
 ```
 
@@ -240,24 +223,13 @@ from difflib import SequenceMatcher
 
 def norm(s):
     s = unicodedata.normalize("NFKC", str(s)).casefold()
-    s = "".join(
-        c
-        for c in unicodedata.normalize("NFD", s)
-        if unicodedata.category(c) != "Mn"
-    )
-    s = "".join(
-        " " if unicodedata.category(c)[0] in "PSZ" else c
-        for c in unicodedata.normalize("NFC", s)
-    )
+    s = "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+    s = "".join(" " if unicodedata.category(c)[0] in "PSZ" else c for c in unicodedata.normalize("NFC", s))
     return " ".join(s.split())
 
 def contained(a, b):
     short, long_ = sorted((a, b), key=len)
-    return (
-        bool(short)
-        and short in long_
-        and len(short) / len(long_) >= 0.5
-    )
+    return bool(short) and short in long_ and len(short) / len(long_) >= 0.5
 
 def name_equal(a, b):
     a, b = norm(a), norm(b)
@@ -265,145 +237,72 @@ def name_equal(a, b):
 
 def text_similar(a, b):
     a, b = norm(a), norm(b)
-    return (
-        a == b
-        or contained(a, b)
-        or (
-            bool(a)
-            and bool(b)
-            and SequenceMatcher(None, a, b).ratio() >= 0.6
-        )
-    )
+    return a == b or contained(a, b) or (bool(a) and bool(b) and SequenceMatcher(None, a, b).ratio() >= 0.6)
 
 def parse_when(value, kind):
     value = str(value).strip()
-    patterns = {
-        "datetime": r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?",
-        "date": r"\d{4}-\d{2}-\d{2}",
-        "time": r"\d{1,2}:\d{2}(:\d{2})?",
-    }
+    patterns = {"datetime": r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?", "date": r"\d{4}-\d{2}-\d{2}", "time": r"\d{1,2}:\d{2}(:\d{2})?"}
     if not re.fullmatch(patterns[kind], value):
         return None
-    if kind == "time" and len(value) == 4:
-        value = value.zfill(5)
-    parser = {"datetime": datetime, "date": date, "time": time}[kind]
-    return parser.fromisoformat(value)
+    return {"datetime": datetime, "date": date, "time": time}[kind].fromisoformat(value.zfill(5) if kind == "time" and len(value) == 4 else value)
 
-OPERATORS = {
-    ast.Add: operator.add,
-    ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-    ast.Pow: operator.pow,
-    ast.Mod: operator.mod,
-    ast.USub: operator.neg,
-    ast.UAdd: operator.pos,
-}
+OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+             ast.Pow: operator.pow, ast.Mod: operator.mod, ast.USub: operator.neg, ast.UAdd: operator.pos}
 
 def calculate(expression):
     """Safely evaluate an arithmetic expression, or return None."""
-
     def walk(node):
-        if isinstance(node, ast.Constant) and isinstance(
-            node.value, (int, float)
-        ):
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
             return node.value
         if isinstance(node, ast.BinOp):
-            return OPERATORS[type(node.op)](
-                walk(node.left), walk(node.right)
-            )
+            return OPERATORS[type(node.op)](walk(node.left), walk(node.right))
         if isinstance(node, ast.UnaryOp):
             return OPERATORS[type(node.op)](walk(node.operand))
         raise ValueError
-
     try:
-        text = (
-            str(expression)
-            .replace("^", "**")
-            .replace("×", "*")
-            .replace("÷", "/")
-        )
-        tree = ast.parse(text, mode="eval")
-        return float(walk(tree.body))
+        return float(walk(ast.parse(str(expression).replace("^", "**").replace("×", "*").replace("÷", "/"), mode="eval").body))
     except Exception:
         return None
 
 def same_list(gold, pred, equal):
-    return len(gold) == len(pred) and any(
-        all(equal(g, p) for g, p in zip(gold, perm))
-        for perm in itertools.permutations(pred)
-    )
+    return len(gold) == len(pred) and any(all(equal(g, p) for g, p in zip(gold, perm)) for perm in itertools.permutations(pred))
 
 def same_value(kind, gold, pred):
     try:
         if kind == "bool":
             return isinstance(pred, bool) and gold == pred
         if kind in ("int", "number"):
-            return (
-                isinstance(pred, (int, float))
-                and not isinstance(pred, bool)
-                and abs(float(gold) - float(pred)) < 1e-6
-            )
+            return isinstance(pred, (int, float)) and not isinstance(pred, bool) and abs(float(gold) - float(pred)) < 1e-6
         if kind == "enum":
-            return (
-                isinstance(pred, str) and gold == pred.strip().lower()
-            )
+            return isinstance(pred, str) and gold == pred.strip().lower()
         if kind == "code":
-            if not isinstance(pred, str):
-                return False
-            separators = r"[\s\-().]"
-            gold_code = re.sub(separators, "", str(gold).casefold())
-            pred_code = re.sub(separators, "", pred.casefold())
-            return gold_code == pred_code
+            return isinstance(pred, str) and re.sub(r"[\s\-().]", "", str(gold).casefold()) == re.sub(r"[\s\-().]", "", pred.casefold())
         if kind in ("datetime", "date", "time"):
-            pred_when = parse_when(pred, kind)
-            gold_when = parse_when(gold, kind)
-            return pred_when is not None and gold_when == pred_when
+            return parse_when(pred, kind) is not None and parse_when(gold, kind) == parse_when(pred, kind)
         if kind == "expr":
             g, p = calculate(gold), calculate(pred)
-            return (
-                g is not None
-                and p is not None
-                and math.isclose(g, p, rel_tol=1e-9, abs_tol=1e-9)
-            )
+            return g is not None and p is not None and math.isclose(g, p, rel_tol=1e-9, abs_tol=1e-9)
         if kind == "name":
             return isinstance(pred, str) and name_equal(gold, pred)
         if kind == "text":
             return isinstance(pred, str) and text_similar(gold, pred)
         if kind == "list_enum":
-            return isinstance(pred, list) and sorted(gold) == sorted(
-                str(x).lower() for x in pred
-            )
+            return isinstance(pred, list) and sorted(gold) == sorted(str(x).lower() for x in pred)
         if kind == "list_name":
-            return isinstance(pred, list) and same_list(
-                gold, [str(x) for x in pred], name_equal
-            )
+            return isinstance(pred, list) and same_list(gold, [str(x) for x in pred], name_equal)
         if kind == "list_text":
-            return isinstance(pred, list) and same_list(
-                gold, [str(x) for x in pred], text_similar
-            )
+            return isinstance(pred, list) and same_list(gold, [str(x) for x in pred], text_similar)
     except (TypeError, ValueError, OverflowError, ZeroDivisionError):
         return False
     return False
 
-schemas = {
-    tool["function"]["name"]: tool["function"]["parameters"]
-    for tool in tools
-}
+schemas = {tool["function"]["name"]: tool["function"]["parameters"] for tool in tools}
 
 def canonical(name, arguments):
-    """Normalize the arguments of a call before comparing them.
-
-    Fills schema defaults, drops empty optional values, and treats
-    end_date == date as a single day.
-    """
+    """Fill schema defaults, drop empty optional values, and treat end_date == date as a single day."""
     schema = schemas[name]
     required = set(schema.get("required", []))
-    out = {
-        k: v
-        for k, v in (arguments or {}).items()
-        if k in required or v not in (None, "", [])
-    }
+    out = {k: v for k, v in (arguments or {}).items() if k in required or v not in (None, "", [])}
     for k, prop in schema["properties"].items():
         if k not in out and "default" in prop:
             out[k] = prop["default"]
@@ -412,41 +311,21 @@ def canonical(name, arguments):
     return out
 
 def same_call(gold, pred):
-    name = gold["name"]
-    if name != pred.get("name"):
+    if gold["name"] != pred.get("name"):
         return False
-    g = canonical(name, gold.get("arguments"))
-    p = canonical(name, pred.get("arguments"))
-    return set(g) == set(p) and all(
-        k in kinds[name] and same_value(kinds[name][k], g[k], p[k])
-        for k in g
-    )
+    g, p = canonical(gold["name"], gold.get("arguments")), canonical(gold["name"], pred.get("arguments"))
+    return set(g) == set(p) and all(k in kinds[gold["name"]] and same_value(kinds[gold["name"]][k], g[k], p[k]) for k in g)
 
 def calls_match(gold, pred):
-    """True when the prediction makes exactly the gold calls.
-
-    The calls can come in any order.
-    """
-    if len(gold) != len(pred):
+    """True when the prediction makes exactly the gold calls, in any order."""
+    if len(gold) != len(pred) or any(call.get("name") not in schemas for call in pred):
         return False
-    if any(call.get("name") not in schemas for call in pred):
-        return False
-    return any(
-        all(same_call(g, p) for g, p in zip(gold, perm))
-        for perm in itertools.permutations(pred)
-    )
+    return any(all(same_call(g, p) for g, p in zip(gold, perm)) for perm in itertools.permutations(pred))
 
 def predicted_calls(completion_ids, prompt):
-    """Parse a completion into a list of calls.
-
-    Each call is a dict with "name" and "arguments".
-    """
-    message = tokenizer.parse_response(
-        completion_ids, prefix=prompt, tools=tools
-    )
-    return [
-        call["function"] for call in message.get("tool_calls") or []
-    ]
+    """Parse a completion into a list of {"name", "arguments"} calls."""
+    message = tokenizer.parse_response(completion_ids, prefix=prompt, tools=tools)
+    return [call["function"] for call in message.get("tool_calls") or []]
 
 # A quick check on a gold example
 example = dataset["train"][0]
@@ -456,7 +335,7 @@ print(calls_match(gold, gold), calls_match(gold, []))
 
 ### Step 3: Evaluate the base model
 
-Generate one answer per request and count exact matches, per category. To keep the run fast, the evaluation uses 200 requests of each test split.
+Before training, evaluate how well the model calls the tools. Generate one answer per request and count exact matches, per category. To keep the run fast, the evaluation uses 200 requests of each test split.
 
 ```python
 from tqdm.auto import tqdm
@@ -466,92 +345,47 @@ def evaluate(model, split, n=200, batch_size=8):
     model.eval()
     examples = dataset[split].shuffle(seed=42).select(range(n))
     correct = {}
-    for start in tqdm(
-        range(0, n, batch_size), desc=f"Evaluating {split}"
-    ):
-        batch = examples.select(
-            range(start, min(start + batch_size, n))
-        )
+    for start in tqdm(range(0, n, batch_size), desc=f"Evaluating {split}"):
+        batch = examples.select(range(start, min(start + batch_size, n)))
         prompts = [build_prompt(e) for e in batch]
-        inputs = tokenizer(
-            prompts,
-            return_tensors="pt",
-            padding=True,
-            add_special_tokens=False,
-        ).to(model.device)
-        outputs = model.generate(
-            **inputs,
-            max_new_tokens=512,
-            do_sample=False,
-            repetition_penalty=1.1,
-        )
-        prompt_length = inputs["input_ids"].shape[1]
-        answers = outputs[:, prompt_length:]
-
-        for output, prompt, example in zip(answers, prompts, batch):
+        inputs = tokenizer(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(model.device)
+        outputs = model.generate(**inputs, max_new_tokens=512, do_sample=False, repetition_penalty=1.1)
+        for output, prompt, example in zip(outputs[:, inputs["input_ids"].shape[1]:], prompts, batch):
             output = output[output != tokenizer.pad_token_id]
-            correct.setdefault(example["category"], []).append(
-                calls_match(
-                    json.loads(example["calls"]),
-                    predicted_calls(output, prompt),
-                )
-            )
-    results = {
-        category: sum(c) / len(c) for category, c in correct.items()
-    }
+            correct.setdefault(example["category"], []).append(calls_match(json.loads(example["calls"]), predicted_calls(output, prompt)))
+    results = {category: sum(c) / len(c) for category, c in correct.items()}
     results["all"] = sum(sum(c) for c in correct.values()) / n
     return results
 
 def show(results, title):
     print(title)
     for split, r in results.items():
-        categories = " | ".join(
-            f"{k} {v:.0%}" for k, v in sorted(r.items()) if k != "all"
-        )
-        total = r["all"]
-        print(
-            f"   {split:<12} exact match {total:.1%} | {categories}"
-        )
+        print(f"   {split:<12} exact match {r['all']:.1%} | " + " | ".join(f"{k} {v:.0%}" for k, v in sorted(r.items()) if k != "all"))
 
-baseline = {
-    split: evaluate(model, split) for split in ["test", "test_unseen"]
-}
+baseline = {split: evaluate(model, split) for split in ["test", "test_unseen"]}
 show(baseline, "Before training")
 ```
 
-### Step 4: Train the model with RLVR
+### Step 4: Configure the trainer for RLVR
 
-Training takes four parts: the reward function, a balanced training set, the LoRA adapter, and the GRPO configuration. To train with QLoRA on a smaller GPU, uncomment `quantization_config` in Step 1. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
-
-The reward is the only signal the model learns from, so it decides what the model gets better at. Prefer deterministic checks, such as parsing, comparing with a known result, or running tests, over a learned reward model. This guide's reward is:
+Write the reward function and balance the training set first. The reward is the only signal the model learns from, so it decides what the model gets better at. This guide's reward is:
 
 - **1.0** when the calls exactly match the gold calls (for requests where the right answer is to make no call, when the model makes no call)
 - **0.2 × F1** of the tool names otherwise, a small partial credit for picking the right tools with wrong arguments, which helps early in training
 
-A strict all-or-nothing reward gives no signal while the model rarely gets a request fully right. The partial credit gives the group something to compare, and keeping it small makes sure an exact match is always worth more. The same idea applies to other tasks: combine a few small rewards, for example for the format and for output that parses, with a larger one for the correct result.
-
-The model optimizes the reward, not your intent, and finds any shortcut the reward allows, such as a format that passes the check without solving the task. Read some answers during training, not only the reward curve.
-
-TRL passes the dataset columns (here `calls`) and the completion token ids to the reward function.
+The partial credit gives the group something to compare while the model rarely gets a request fully right, and keeping it small makes sure an exact match is always worth more. TRL passes the dataset columns (here `calls`) and the completion token ids to the reward function.
 
 ```python
 def tool_name_f1(gold, pred):
-    gold_names = Counter(c["name"] for c in gold)
-    pred_names = Counter(c["name"] for c in pred)
+    gold_names, pred_names = Counter(c["name"] for c in gold), Counter(c["name"] for c in pred)
     overlap = sum((gold_names & pred_names).values())
-    if overlap == 0:
-        return 0.0
-    total = sum(gold_names.values()) + sum(pred_names.values())
-    return 2 * overlap / total
+    return 0.0 if overlap == 0 else 2 * overlap / (sum(gold_names.values()) + sum(pred_names.values()))
 
 def tool_call_reward(prompts, completion_ids, calls, **kwargs):
     rewards = []
     for prompt, ids, gold in zip(prompts, completion_ids, calls):
         gold, pred = json.loads(gold), predicted_calls(ids, prompt)
-        if calls_match(gold, pred):
-            rewards.append(1.0)
-        else:
-            rewards.append(0.2 * tool_name_f1(gold, pred))
+        rewards.append(1.0 if calls_match(gold, pred) else 0.2 * tool_name_f1(gold, pred))
     return rewards
 ```
 
@@ -560,20 +394,16 @@ Only 15% of the training requests need no tool call (`no_tool` and `clarify`). S
 ```python
 from datasets import concatenate_datasets
 
-no_call = dataset["train"].filter(
-    lambda e: e["category"] in ("no_tool", "clarify")
-)
-train_dataset = concatenate_datasets([dataset["train"], no_call])
-train_dataset = train_dataset.shuffle(seed=42)
-train_dataset = train_dataset.map(
-    lambda e: {"prompt": build_prompt(e)},
-    remove_columns=["request", "context"],
-)
+no_call = dataset["train"].filter(lambda e: e["category"] in ("no_tool", "clarify"))
+train_dataset = concatenate_datasets([dataset["train"], no_call]).shuffle(seed=42)
+train_dataset = train_dataset.map(lambda e: {"prompt": build_prompt(e)}, remove_columns=["request", "context"])
 print(f"Training requests: {len(train_dataset)}")
 print(Counter(train_dataset["category"]))
 ```
 
 Adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`).
+
+Configure the LoRA adapter, then set up `GRPOTrainer` with the reward function and the balanced training set.
 
 ```python
 from peft import LoraConfig
@@ -584,48 +414,40 @@ peft_config = LoraConfig(
     lora_dropout=0.0,
     target_modules=[
         "q_proj", "k_proj", "v_proj", "o_proj",  # attention
-        "in_proj", "out_proj",  # gated short convolutions
-        "w1", "w2", "w3",  # MLP
+        "in_proj", "out_proj",                   # gated short convolutions
+        "w1", "w2", "w3",                        # MLP
     ],
     task_type="CAUSAL_LM",
 )
 ```
 
-The GRPO settings that matter most:
-
-- `num_generations=8`: the size of each group. With 32 answers per step, each step trains on 4 requests.
-- `generation_batch_size=8`: the answers of one request are generated together. Each prompt is about 8,000 tokens, so generating all 32 answers at once would need much more memory.
-- `max_completion_length=256`: tool calls and short answers fit easily.
-- `temperature=1.0`: enough variety within a group for the reward to tell answers apart.
-- `beta=0.04`: a small KL penalty that keeps the model close to the original one. Without it, the behaviors the reward rarely asks for (like asking a clarifying question) fade as training goes on. With LoRA, TRL gets the reference model by disabling the adapter, so it doesn't load a second copy.
-
-TRL generates with Transformers here. It can also generate with [vLLM](https://huggingface.co/docs/trl/vllm_integration) (`use_vllm=True`), which is much faster when your vLLM version supports the model.
+For each request, `GRPOTrainer` generates a group of `num_generations` answers and scores them with the reward function, so each step of 32 answers trains on 4 requests.
 
 ```python
 from trl import GRPOConfig, GRPOTrainer
 
+# Set the configuration for RLVR
 grpo_config = GRPOConfig(
     output_dir="./grpo-model",
     max_steps=150,
     per_device_train_batch_size=2,
-    gradient_accumulation_steps=16,  # <- 32 answers per step
-    num_generations=8,
-    # Generate one group at a time: each prompt is about 8,000 tokens
-    generation_batch_size=8,
-    max_completion_length=256,
-    temperature=1.0,
+    gradient_accumulation_steps=16,  # 32 answers per step
     learning_rate=1e-5,
-    beta=0.04,  # <- KL penalty towards the original model
     lr_scheduler_type="constant_with_warmup",
     warmup_steps=5,
+    beta=0.04,                       # KL penalty that keeps rarely rewarded behaviors from fading
+    num_generations=8,               # size of each group
+    generation_batch_size=8,         # one group at a time, since each prompt is about 8,000 tokens
+    max_completion_length=256,       # tool calls and short answers fit easily
+    temperature=1.0,                 # enough variety for the reward to tell answers apart
     logging_steps=5,
     save_strategy="no",
     bf16=use_bf16,
-    # Float16 mixed precision with loss scaling, without bfloat16
-    fp16=not use_bf16,
+    fp16=not use_bf16,               # float16 if no bfloat16 support
     report_to="none",
 )
 
+# Define the trainer
 trainer = GRPOTrainer(
     model=model,
     reward_funcs=tool_call_reward,
@@ -634,30 +456,30 @@ trainer = GRPOTrainer(
     processing_class=tokenizer,
     peft_config=peft_config,
 )
+
 trainer.model.print_trainable_parameters()
 ```
 
-Then launch training:
+### Step 5: Train the model with RLVR
+
+Launch training:
 
 ```python
 trainer.train()
-peak_memory = torch.cuda.max_memory_reserved() / 1e9
-print(f"Peak GPU memory: {peak_memory:.1f} GB")
 ```
 
-Every 5 steps (`logging_steps=5`), the trainer logs the mean `reward` of the step's answers and its standard deviation (`reward_std`), the completion lengths, and, with `beta` above 0, the KL divergence from the original model. The reward should rise over training. A reward that stays flat means the groups rarely contain a better answer to learn from. A standard deviation near zero means the answers in a group score the same, so GRPO has nothing to compare. A KL that keeps growing means the model is drifting far from the original one. For the full list of logged metrics, see the [TRL GRPO Trainer docs](https://huggingface.co/docs/trl/en/grpo_trainer).
+Then check the peak GPU memory the training used:
 
-### Step 5: Evaluate the fine-tuned model
+```python
+print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
+```
+
+### Step 6: Evaluate the fine-tuned model
 
 Run the same evaluation on the trained model.
 
-{/* TODO: add a before/after results table (exact match per category, on training tools and held-out tools) once the notebook has run. */}
-
 ```python
-final = {
-    split: evaluate(trainer.model, split)
-    for split in ["test", "test_unseen"]
-}
+final = {split: evaluate(trainer.model, split) for split in ["test", "test_unseen"]}
 show(baseline, "Before training")
 show(final, "After training")
 ```
@@ -667,32 +489,14 @@ To see what changed, give the same requests to the original model and to the tra
 ```python
 def answer(model, example):
     prompt = build_prompt(example)
-    inputs = tokenizer(
-        prompt, return_tensors="pt", add_special_tokens=False
-    ).to(model.device)
-    outputs = model.generate(
-        **inputs,
-        max_new_tokens=512,
-        do_sample=False,
-        repetition_penalty=1.1,
-    )
-
-    prompt_length = inputs["input_ids"].shape[1]
-    output = outputs[0, prompt_length:]
-    message = tokenizer.parse_response(
-        output, prefix=prompt, tools=tools
-    )
-    calls = [
-        call["function"] for call in message.get("tool_calls") or []
-    ]
+    inputs = tokenizer(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
+    output = model.generate(**inputs, max_new_tokens=512, do_sample=False, repetition_penalty=1.1)[0, inputs["input_ids"].shape[1]:]
+    message = tokenizer.parse_response(output, prefix=prompt, tools=tools)
+    calls = [call["function"] for call in message.get("tool_calls") or []]
     return calls, (message.get("content") or "").strip()
 
 def describe(calls, text):
-    return (
-        json.dumps(calls, ensure_ascii=False)
-        if calls
-        else f"(no call) {text[:150]}"
-    )
+    return json.dumps(calls, ensure_ascii=False) if calls else f"(no call) {text[:150]}"
 
 trainer.model.eval()
 for example in dataset["showcase"]:
@@ -700,21 +504,10 @@ for example in dataset["showcase"]:
     with trainer.model.disable_adapter():
         original = answer(trainer.model, example)
     trained = answer(trainer.model, example)
-    expected = describe(
-        gold, "ask for the missing detail or answer directly"
-    )
-    original_mark = (
-        "correct" if calls_match(gold, original[0]) else "wrong  "
-    )
-    trained_mark = (
-        "correct" if calls_match(gold, trained[0]) else "wrong  "
-    )
-
-    print(f"\n{example['request']}")
-    print(f"({example['language']}, {example['category']})")
-    print(f"   Gold:       {expected}")
-    print(f"   {original_mark} Original:   {describe(*original)}")
-    print(f"   {trained_mark} Fine-tuned: {describe(*trained)}")
+    print(f"\n💬 {example['request']} ({example['language']}, {example['category']})")
+    print(f"   🎯 Gold:       {describe(gold, 'ask for the missing detail or answer directly')}")
+    print(f"   {'✅' if calls_match(gold, original[0]) else '❌'} Original:   {describe(*original)}")
+    print(f"   {'✅' if calls_match(gold, trained[0]) else '❌'} Fine-tuned: {describe(*trained)}")
 ```
 
 And the summary over all the evaluation requests:
@@ -725,20 +518,14 @@ for split, name in [
     ("test", "training tools"),
     ("test_unseen", "held-out tools"),
 ]:
-    before, after = baseline[split]["all"], final[split]["all"]
-    print(f"{name:<36}{before:>10.1%}{after:>12.1%}")
+    print(f"{name:<36}{baseline[split]['all']:>10.1%}{final[split]['all']:>12.1%}")
     for category in sorted(k for k in baseline[split] if k != "all"):
-        before = baseline[split][category]
-        after = final[split][category]
-        label = "  " + category
-        print(f"{label:<36}{before:>10.0%}{after:>12.0%}")
+        print(f"{'  ' + category:<36}{baseline[split][category]:>10.0%}{final[split][category]:>12.0%}")
 ```
 
-### Step 6: Save and merge the model
+### Step 7: Save and merge the model
 
-Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one, and you can [export it](/lfm/fine-tuning/overview#step-4-export-and-deploy) to GGUF, MLX, or ONNX for deployment.
-
-You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. GGUF, MLX, and ONNX expect a single set of weights, so merge for those. Always merge into the base model in 16-bit, even if you trained with QLoRA: merging into 4-bit weights loses precision.
+Save the LoRA adapter, then merge it into the base weights.
 
 ```python
 trainer.save_model("./grpo-model-lora")
@@ -749,7 +536,9 @@ merged_model.save_pretrained(output_dir)
 tokenizer.save_pretrained(output_dir)
 print(f"Merged model saved to: {output_dir}")
 
-# To push the merged model to the Hugging Face Hub, uncomment:
+# To push the merged model to the Hugging Face Hub, log in and uncomment:
+# from huggingface_hub import login
+# login()
 # merged_model.push_to_hub("your-username/grpo-model")
 # tokenizer.push_to_hub("your-username/grpo-model")
 ```
@@ -759,35 +548,13 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` like 
 ## Next steps
 
 - **Your own app**: export your tools as function schemas, collect real requests, and label the right calls. The reward only needs a way to compare calls, so you don't need full demonstrations.
-- **Train longer**: the accuracy keeps improving after this run (200 steps reach about 80% on the training tools and 76% on the held-out ones). Increase `max_steps`.
+- **Train longer**: if the reward is still rising at the end of training, increase `max_steps`.
 - **Multi-turn agents**: `GRPOTrainer` can also run your tools during generation (`tools=[...]` or `environment_factory=...`) and reward the final outcome. See the [TRL documentation](https://huggingface.co/docs/trl/grpo_trainer).
 
 <CardGroup cols={2}>
 
-<Card title="Export and deploy" icon="rocket" iconType="light" href="/deployment/overview">
-  Convert the merged model to GGUF, MLX, or ONNX.
-</Card>
-
-<Card title="Supervised fine-tuning (SFT)" icon="graduation-cap" iconType="light" href="/lfm/fine-tuning/techniques/sft">
-  Teach the task from examples before RL.
-</Card>
-
-<Card title="Preference tuning" icon="scale-balanced" iconType="light" href="/lfm/fine-tuning/techniques/preference-tuning">
-  Refine the answers with chosen and rejected pairs.
-</Card>
-
-<Card title="Data preparation" icon="table" iconType="light" href="/lfm/fine-tuning/datasets">
-  Format your own prompts for GRPO.
-</Card>
-
-</CardGroup>
-
-The same technique works for vision models:
-
-<CardGroup cols={3}>
-
-<Card title="Vision" href="/lfm/fine-tuning/model-type/vision-rlvr">
-  Transcribe formula images into LaTeX.
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
+  Convert the merged model to GGUF, MLX, or ONNX and deploy it.
 </Card>
 
 </CardGroup>

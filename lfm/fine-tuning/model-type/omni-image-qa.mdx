@@ -16,21 +16,24 @@ description: "Fine-tune LFM omni models on images and speech with supervised fin
 
 Compared with SFT on a text model, each training example holds an image and a spoken question, the processor turns both into tokens next to the text, and the training leaves the vision and audio encoders frozen and adapts only the language model.
 
-## Fine-tune an omni LFM with SFT
+## Fine-tune LFM3-Omni with SFT
 
 This guide trains an omni model to answer spoken questions about medical images, a visual question answering (VQA) task: a clinician looks at a CT, MRI, X-ray, or other scan, asks a question out loud, and the model picks the right option. The written questions come from a medical VQA dataset, and the model's own text-to-speech turns them into spoken questions.
 
-The guide trains the language model with the Transformers `Trainer` and [LoRA](/lfm/fine-tuning/overview#choose-the-technique), with the vision and audio encoders frozen, and measures multiple-choice accuracy on 200 held-out questions before and after training.
+The guide trains the language model with the Transformers `Trainer` and LoRA, with the vision and audio encoders frozen, and measures multiple-choice accuracy on 200 held-out questions before and after training.
 
-### Preparation
+### Prerequisites
+
+- **GPU runtime**: in Colab, select a GPU in **Runtime** > **Change runtime type**. An A100 is recommended; the GPU needs bfloat16 support.
+- **Hugging Face account (optional)**: only needed to push the fine-tuned model to the Hugging Face Hub in Step 7.
+
+### Installation & Setup
 
 Install the libraries. Omni models need the Transformers version pinned below.
 
 ```python
-%pip install -qqq --progress-bar off \
-    "transformers==5.20.2" "torchao==0.18.0" accelerate \
-    datasets peft pillow \
-    librosa soundfile
+%pip install -qqq "transformers==5.20.2" peft accelerate datasets "torchao==0.18.0"
+%pip install -qqq pillow librosa soundfile
 ```
 
 ```python
@@ -43,47 +46,42 @@ print(f"Transformers version: {transformers.__version__}")
 print(f"PEFT version: {peft.__version__}")
 ```
 
-<Note>
-  **Hardware**: the code runs on a single GPU with bfloat16 support; an A100 is recommended. For memory needs by model size, see [Hardware](/lfm/fine-tuning/overview#hardware).
-  {/* TODO: add the peak GPU memory printed by the training cell once the notebook has run. */}
-</Note>
-
 ### Step 1: Load the omni model and processor
 
 Load the model and its processor. The processor turns images and audio into tokens, and its audio tokenizer (`codec`) turns the speech the model generates back into a waveform.
 
 ```python
-from transformers import (
-    AutoModelForMultimodalLM,
-    AutoProcessor,
-)
+from transformers import AutoModelForMultimodalLM, AutoProcessor
 
 model_id = "LiquidAI/LFM3-Omni-2B"
 
-# Omni support isn't in a Transformers release yet: the
-# processor and the model load custom code from the model
-# repository.
-processor = AutoProcessor.from_pretrained(
-    model_id, trust_remote_code=True
-)
+# Load the model and processor
 model = AutoModelForMultimodalLM.from_pretrained(
     model_id,
     dtype=torch.bfloat16,
-    device_map="cuda",
-    trust_remote_code=True,
+    device_map="cuda",  # load the weights onto the GPU
+    trust_remote_code=True,  # Omni support requires custom code
+)
+
+processor = AutoProcessor.from_pretrained(
+    model_id,
+    trust_remote_code=True,  # Omni support requires custom code
 )
 codec = processor.audio_tokenizer.to(model.device)
+
+print(f"Parameters: {model.num_parameters():,}")
 ```
 
 ### Step 2: Prepare and format the image and audio dataset for SFT
 
-For the omni dataset format and how to build your own, see the Omni tab in [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft).
+Load the [simwit/omni-med-vqa-mini](https://huggingface.co/datasets/simwit/omni-med-vqa-mini) dataset, with 1,800 training examples of medical images and multiple-choice questions about them. The images are CT, MRI, X-ray, ultrasound, dermoscopy, fundus, microscopy, and OCT scans. Each sample has an image, a question, up to four options, and the letter of the correct one. The dataset has a single split of 2,000 samples, and the code holds out 200 of them for evaluation.
 
-[simwit/omni-med-vqa-mini](https://huggingface.co/datasets/simwit/omni-med-vqa-mini) holds CT, MRI, X-ray, ultrasound, dermoscopy, fundus, microscopy, and OCT images with multiple-choice questions. Each sample has an image, a question, up to four options, and the letter of the correct one. The code holds out 200 samples for evaluation. To train on your own task, collect a few hundred examples; most SFT runs use 500 to 5,000. See [How much data](/lfm/fine-tuning/datasets#how-much-data).
+For more information on dataset formatting, refer to the [Dataset guide](/lfm/fine-tuning/datasets).
+
+Load the dataset and hold out 200 samples for evaluation:
 
 ```python
 from datasets import load_dataset
-from IPython.display import display
 
 dataset_id = "simwit/omni-med-vqa-mini"
 raw_ds = load_dataset(dataset_id, split="test").shuffle(seed=42)
@@ -91,11 +89,16 @@ split = raw_ds.train_test_split(test_size=200, seed=42)
 train_raw, eval_raw = split["train"], split["test"]
 print(f"Train samples: {len(train_raw)}")
 print(f"Eval samples: {len(eval_raw)}")
+```
+
+Look at one training example:
+
+```python
+from IPython.display import display
 
 sample = train_raw[0]
 display(sample["image"].convert("RGB").resize((224, 224)))
-print(f"[{sample['modality']}] {sample['input']}")
-print(f"Answer: {sample['label']}")
+print(f"[{sample['modality']}] {sample['input']}\nAnswer: {sample['label']}")
 ```
 
 **Turn the questions into speech.** The dataset only has written questions, so the model reads them aloud with its own text-to-speech, alternating a female and a male voice, with the speech settings recommended in the model card. Many questions repeat (1,146 unique questions for 2,000 samples), so the code synthesizes each one once. This takes about 10 to 15 minutes on an A100. Speech generation samples, so the code fixes the random seed to get the same voices on every run.
@@ -108,88 +111,58 @@ from tqdm.auto import tqdm
 
 @torch.inference_mode()
 def speak(text, voice):
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                f"Read this with a {voice} voice in American English."
-            ),
-        },
-        {"role": "user", "content": text},
-    ]
     inputs = processor.apply_chat_template(
-        messages,
-        add_generation_prompt=True,
-        tokenize=True,
-        return_dict=True,
-        return_tensors="pt",
+        [
+            {"role": "system", "content": f"Read this with a {voice} voice in American English."},
+            {"role": "user", "content": text},
+        ],
+        add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt",
     ).to(model.device)
-    output = model.generate(
-        **inputs,
-        max_new_tokens=400,
-        generation_mode="audio",
-        audio_temperature=0.4,
-        audio_repetition_penalty=1.2,
-        audio_repetition_window=64,
-    )
-    length = output.audio_lengths[0]
-    codes = output.audio_codes[:1, :, :length]
-    audio = codec.decode(codes).audio_values[0]
-    waveform = audio.float().cpu().numpy().squeeze()
-    # The audio encoder reads 16 kHz
-    return librosa.resample(
-        waveform, orig_sr=24_000, target_sr=16_000
-    )
+    output = model.generate(**inputs, max_new_tokens=400, generation_mode="audio", audio_temperature=0.4, audio_repetition_penalty=1.2, audio_repetition_window=64)
+    wav = codec.decode(output.audio_codes[:1, :, : output.audio_lengths[0]]).audio_values[0].float().cpu().numpy().squeeze()
+    return librosa.resample(wav, orig_sr=24_000, target_sr=16_000)  # the audio encoder reads 16 kHz
 
 
 torch.manual_seed(0)
-questions = sorted(
-    set(train_raw["question"]) | set(eval_raw["question"])
-)
-spoken = {}
-for i, question in enumerate(
-    tqdm(questions, desc="Synthesizing questions")
-):
-    voice = "female" if i % 2 else "male"
-    spoken[question] = speak(question, voice)
+questions = sorted(set(train_raw["question"]) | set(eval_raw["question"]))
+spoken = {q: speak(q, "female" if i % 2 else "male") for i, q in enumerate(tqdm(questions, desc="Synthesizing questions"))}
 
 print(f"{len(spoken)} spoken questions, e.g. {sample['question']!r}")
 display(Audio(spoken[sample["question"]], rate=16_000))
 ```
 
-**Format the conversations.** The image and the spoken question go in the user turn, followed by the written options. The target is the option letter. Train with the exact system prompt you use in production; see **Do I need a system prompt?** in [Instruction datasets (SFT)](/lfm/fine-tuning/datasets#instruction-datasets-sft). You don't add `<|startoftext|>` or the turn markers yourself: the processor's chat template adds them. See [Before you train](/lfm/fine-tuning/datasets#before-you-train).
+**Format the conversations.** The image and the spoken question go in the user turn, followed by the written options. The target is the option letter.
+
+Convert each example to a conversation, which the processor's chat template renders:
+
+```json
+[
+  {"role": "system", "content": "<system prompt>"},
+  {"role": "user", "content": [
+    {"type": "image", "image": "<PIL.Image in RGB>"},
+    {"type": "audio", "audio": "<spoken question, 16 kHz mono waveform>"},
+    {"type": "text", "text": "Options:\n(A) <option>\n...\nAnswer with the letter of the correct option."}
+  ]},
+  {"role": "assistant", "content": "<option letter>"}
+]
+```
 
 ```python
 SYSTEM_PROMPT = "Answer questions about the provided image. Base every answer only on what can be seen. Respond with text."
 
 
 def format_sample(sample, with_answer=True):
-    options = "\n".join(
-        f"({k}) {sample['option_' + k]}"
-        for k in "ABCD"
-        if sample["option_" + k]
-    )
-    options_text = (
-        f"Options:\n{options}\n"
-        "Answer with the letter of the correct option."
-    )
-    image = sample["image"].convert("RGB")
-    audio = spoken[sample["question"]]
+    options = "\n".join(f"({k}) {sample['option_' + k]}" for k in "ABCD" if sample["option_" + k])
     conversation = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {
-            "role": "user",
-            "content": [
-                {"type": "image", "image": image},
-                {"type": "audio", "audio": audio},
-                {"type": "text", "text": options_text},
-            ],
-        },
+        {"role": "user", "content": [
+            {"type": "image", "image": sample["image"].convert("RGB")},
+            {"type": "audio", "audio": spoken[sample["question"]]},
+            {"type": "text", "text": f"Options:\n{options}\nAnswer with the letter of the correct option."},
+        ]},
     ]
     if with_answer:
-        conversation.append(
-            {"role": "assistant", "content": sample["label"]}
-        )
+        conversation.append({"role": "assistant", "content": sample["label"]})
     return conversation
 
 
@@ -200,36 +173,21 @@ print(processor.apply_chat_template(train_dataset[0], tokenize=False))
 **Mask everything but the answer.** The processor renders a batch of conversations, loads the images and audio, and expands each `<|image|>` and `<|audio|>` placeholder to its embeddings. Training only uses the answer: the collate function masks every token up to and including the assistant header (`<|im_start|>assistant\n<think></think>`) with `-100`.
 
 ```python
-HEADER_TEXT = "<|im_start|>assistant\n<think></think>"
-ASSISTANT_HEADER = processor.tokenizer(
-    HEADER_TEXT, add_special_tokens=False
-)["input_ids"]
+ASSISTANT_HEADER = processor.tokenizer("<|im_start|>assistant\n<think></think>", add_special_tokens=False)["input_ids"]
 
 
 def answer_start(ids):
     """Position of the first answer token, after the last header."""
     n = len(ASSISTANT_HEADER)
-    starts = [
-        i
-        for i in range(len(ids) - n + 1)
-        if ids[i : i + n] == ASSISTANT_HEADER
-    ]
-    return max(starts) + n
+    return max(i for i in range(len(ids) - n + 1) if ids[i:i + n] == ASSISTANT_HEADER) + n
 
 
 def collate_fn(conversations):
-    batch = processor.apply_chat_template(
-        conversations,
-        tokenize=True,
-        return_dict=True,
-        return_tensors="pt",
-        processor_kwargs={"padding": True},
-    )
-    input_ids = batch["input_ids"]
-    labels = torch.full_like(input_ids, -100)
-    for i, ids in enumerate(input_ids.tolist()):
+    batch = processor.apply_chat_template(conversations, tokenize=True, return_dict=True, return_tensors="pt", processor_kwargs={"padding": True})
+    labels = torch.full_like(batch["input_ids"], -100)
+    for i, ids in enumerate(batch["input_ids"].tolist()):
         start = answer_start(ids)
-        labels[i, start:] = input_ids[i, start:]
+        labels[i, start:] = batch["input_ids"][i, start:]
     labels[batch["attention_mask"] == 0] = -100
     batch["labels"] = labels
     return batch
@@ -237,16 +195,12 @@ def collate_fn(conversations):
 
 batch = collate_fn(train_dataset[:2])
 print({k: tuple(v.shape) for k, v in batch.items()})
-supervised = [
-    processor.tokenizer.decode(ids[labels != -100])
-    for ids, labels in zip(batch["input_ids"], batch["labels"])
-]
-print("Supervised tokens:", supervised)
+print("Supervised tokens:", [processor.tokenizer.decode(ids[lab != -100]) for ids, lab in zip(batch["input_ids"], batch["labels"])])
 ```
 
 ### Step 3: Evaluate the base model
 
-Generate an answer for each of the 200 held-out samples with greedy decoding, as the model card recommends for text output, and count how often the predicted letter is right. The code also prints the first three predictions.
+Before training, evaluate how well the model answers the spoken questions. Generate an answer for each of the 200 held-out samples with greedy decoding, as the model card recommends for text output, and count how often the predicted letter is right. The code also prints the first three predictions.
 
 ```python
 import re
@@ -258,30 +212,14 @@ def evaluate(model, show=3):
     for k, sample in enumerate(tqdm(eval_raw, desc="Evaluating")):
         inputs = processor.apply_chat_template(
             format_sample(sample, with_answer=False),
-            add_generation_prompt=True,
-            tokenize=True,
-            return_dict=True,
-            return_tensors="pt",
+            add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt",
         ).to(model.device)
-        output = model.generate(
-            **inputs,
-            max_new_tokens=16,
-            generation_mode="text",
-            do_sample=False,
-        )
-        prompt_length = inputs["input_ids"].shape[1]
-        answer = output.sequences[0, prompt_length:]
-        prediction = processor.decode(
-            answer, skip_special_tokens=True
-        ).strip()
+        output = model.generate(**inputs, max_new_tokens=16, generation_mode="text", do_sample=False)
+        prediction = processor.decode(output.sequences[0, inputs["input_ids"].shape[1]:], skip_special_tokens=True).strip()
         match = re.search(r"\b([ABCD])\b", prediction)
-        is_correct = bool(match) and match.group(1) == sample["label"]
-        correct += int(is_correct)
+        correct += int(bool(match) and match.group(1) == sample["label"])
         if k < show:
-            print(
-                f"   {sample['question']!r} → {prediction!r}"
-                f" (answer {sample['label']})"
-            )
+            print(f"   {sample['question']!r} → {prediction!r} (answer {sample['label']})")
     return correct / len(eval_raw)
 
 
@@ -289,48 +227,37 @@ accuracy_before = evaluate(model)
 print(f"Accuracy before fine-tuning: {accuracy_before:.1%}")
 ```
 
-### Step 4: Train the omni model with SFT
-
-Training takes two steps: add LoRA adapters to the language model, then run the Transformers `Trainer`, which trains on the loss the model returns. The collate function from Step 2 builds the image, audio, and text batches and masks the prompt. Train all the weights (full fine-tuning) only when you have a large dataset and the GPU memory for it. For how to choose, see [LoRA, QLoRA, or full fine-tuning](/lfm/fine-tuning/overview#choose-the-technique).
+### Step 4: Configure the trainer for SFT
 
 In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The code selects the language model's layers with a regular expression, so the vision and audio encoders stay frozen.
 
+Configure the LoRA adapter, then set up the Transformers `Trainer` for the spoken medical VQA dataset.
+
 ```python
-from peft import LoraConfig, get_peft_model
+from peft import LoraConfig
 
 peft_config = LoraConfig(
     r=16,
     lora_alpha=32,
     lora_dropout=0.05,
     bias="none",
+    target_modules=r"model\.language_model\..*\.(q_proj|k_proj|v_proj|o_proj|in_proj|out_proj|w1|w2|w3)",  # LM attention, convolutions, and MLP
     task_type="CAUSAL_LM",
-    # Attention, gated short convolutions, and MLP of the language
-    # model
-    target_modules=(
-        r"model\.language_model\..*\."
-        r"(q_proj|k_proj|v_proj|o_proj|in_proj|out_proj|w1|w2|w3)"
-    ),
 )
-
-model = get_peft_model(model, peft_config)
-model.print_trainable_parameters()
 ```
 
-The SFT settings that matter most:
-
-- `learning_rate=2e-4`: has the biggest effect on the result. LoRA uses a learning rate roughly ten times higher than full fine-tuning; lower it if the loss spikes.
-- `num_train_epochs=1`: one pass over the 1,800 training samples takes a few minutes on an A100. One to three epochs is typical before overfitting starts.
-- `per_device_train_batch_size=2` and `gradient_accumulation_steps=8`: gives an effective batch size of 16. Images run at native resolution, so keep the per-device batch size small and raise accumulation if you run out of memory.
-- `remove_unused_columns=False`: keeps the conversations intact for the collate function, which builds the batches.
+Unlike `SFTTrainer`, the `Trainer` doesn't mask the prompt: the collate function from Step 2 does, so the loss covers the option letter only.
 
 ```python
+from peft import get_peft_model
 from transformers import Trainer, TrainingArguments
 
+# Set the configuration for SFT
 training_args = TrainingArguments(
     output_dir="./omni-qa-model",
-    num_train_epochs=1,
-    per_device_train_batch_size=2,
-    gradient_accumulation_steps=8,  # <- effective batch size of 16
+    num_train_epochs=1,             # usually between 1 and 3 for SFT
+    per_device_train_batch_size=2,  # images run at native resolution: keep this small
+    gradient_accumulation_steps=8,  # effective batch size of 16
     learning_rate=2e-4,
     lr_scheduler_type="cosine",
     warmup_steps=10,
@@ -338,33 +265,41 @@ training_args = TrainingArguments(
     logging_steps=10,
     save_strategy="no",
     bf16=True,
-    remove_unused_columns=False,
+    remove_unused_columns=False,    # collate_fn needs the raw conversations
     report_to="none",
 )
 
+# Add the LoRA adapter to the model
+model = get_peft_model(model, peft_config)
+
+# Define the trainer
 trainer = Trainer(
     model=model,
     args=training_args,
     train_dataset=train_dataset,
     data_collator=collate_fn,
 )
+
+trainer.model.print_trainable_parameters()
 ```
 
-Then launch training:
+### Step 5: Train the omni model with SFT
+
+Launch training:
 
 ```python
 trainer.train()
-peak_memory = torch.cuda.max_memory_reserved() / 1e9
-print(f"Peak GPU memory: {peak_memory:.1f} GB")
 ```
 
-Every 10 steps (`logging_steps=10`), the trainer logs the training `loss`. It should drop quickly in the first steps and then flatten out. A loss that stays flat points to a problem in the data or the masking.
+Then check the peak GPU memory the training used:
 
-### Step 5: Evaluate the fine-tuned model
+```python
+print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
+```
+
+### Step 6: Evaluate the fine-tuned model
 
 Run the same evaluation on the fine-tuned model.
-
-{/* TODO: add a before/after results table (multiple-choice accuracy) once the notebook has run. */}
 
 ```python
 model.eval()
@@ -373,11 +308,9 @@ print(f"Accuracy before: {accuracy_before:.1%}")
 print(f"Accuracy after:  {accuracy_after:.1%}")
 ```
 
-### Step 6: Save and merge the model
+### Step 7: Save and merge the model
 
-Save the LoRA adapter, then merge it into the base weights. The merged model loads like the original one, and you can [export it](/lfm/fine-tuning/overview#step-4-export-and-deploy) for deployment.
-
-You don't always need to merge. Keep the adapter separate when you serve it with Transformers and PEFT, or to switch between several adapters on one base model. Formats like GGUF expect a single set of weights, so merge for those. See [Export and deploy](/lfm/fine-tuning/overview#step-4-export-and-deploy).
+Save the LoRA adapter, then merge it into the base weights.
 
 ```python
 model.save_pretrained("./omni-qa-model-lora")
@@ -388,7 +321,9 @@ merged_model.save_pretrained(output_dir)
 processor.save_pretrained(output_dir)
 print(f"Merged model saved to: {output_dir}")
 
-# To push the merged model to the Hugging Face Hub, uncomment:
+# To push the merged model to the Hugging Face Hub, log in and uncomment:
+# from huggingface_hub import login
+# login()
 # merged_model.push_to_hub("your-username/omni-qa-model")
 # processor.push_to_hub("your-username/omni-qa-model")
 ```
@@ -398,24 +333,16 @@ To run the fine-tuned model, load the merged folder with `from_pretrained` and `
 ## Next steps
 
 - **Real recordings**: synthetic questions are a quick way to bootstrap. Mix in recordings from your users' microphones for robustness to accents and noise.
-- **Spoken answers**: to train the model to answer in speech, put the answer audio in the assistant turn. [Audio: New voice](/lfm/fine-tuning/model-type/audio-new-voice) shows how to build speech targets.
+- **Spoken answers**: to train the model to answer in speech, put the answer audio in the assistant turn.
 
 <CardGroup cols={2}>
-
-<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
-  Convert the merged model for deployment.
-</Card>
 
 <Card title="Omni: Voice commands" icon="microphone" iconType="light" href="/lfm/fine-tuning/model-type/omni-voice-commands">
   Map spoken commands to function calls.
 </Card>
 
-<Card title="Supervised fine-tuning (SFT)" icon="graduation-cap" iconType="light" href="/lfm/fine-tuning/techniques/sft">
-  How SFT works, with a text model.
-</Card>
-
-<Card title="Data preparation" icon="table" iconType="light" href="/lfm/fine-tuning/datasets">
-  Format your own image and audio data for SFT.
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
+  Convert the merged model to GGUF, MLX, or ONNX and deploy it.
 </Card>
 
 </CardGroup>
