@@ -142,7 +142,7 @@ The model copies what your examples show, mistakes included, so data quality dec
 
 - **Prioritize quality over volume.** Check examples for accuracy, match real production inputs, and include hard cases. Most SFT runs need 500 to 5,000 examples.
 - **Match production formatting.** Store data as `messages` or `prompt`/`completion` columns (with structured `tool_calls` and `tools` when applicable) and let the trainer apply the model's chat template using your exact production system prompt. Do not pre-apply special tokens yourself.
-- **Retrain from the starting model when adding data.** Merge new examples with your original dataset and train again from the starting checkpoint rather than fine-tuning an already fine-tuned model.
+- **Preserve earlier behavior when adding data.** Mix new examples with representative examples from the original dataset. You can continue training from your fine-tuned checkpoint or retrain from the starting model with the combined data. Evaluate both the new task and earlier capabilities for forgetting.
 
 For more information on dataset formats, sizes, tool calls, thinking mode, and validation checks, refer to [Data preparation](/lfm/fine-tuning/datasets).
 
@@ -236,6 +236,10 @@ Pick the guide for your model type and technique. Each guide comes with a ready-
     </tr>
     <tr>
       <td><a href="/lfm/fine-tuning/model-type/omni-image-qa">Spoken image Q&amp;A</a></td>
+    </tr>
+    <tr>
+      <td><strong>Decision</strong></td>
+      <td><a href="/lfm/fine-tuning/model-type/decision-sft">Supervised fine-tuning (SFT)</a></td>
     </tr>
   </tbody>
 </table>
