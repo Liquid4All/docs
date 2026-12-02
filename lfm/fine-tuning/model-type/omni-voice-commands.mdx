@@ -55,8 +55,6 @@ print(f"PEFT version: {peft.__version__}")
 <Accordion title="Output">
 
 ```text Output
-W1202 13:47:39.200000 7 site-packages/torch/utils/_pytree.py:646] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
-W1202 13:47:39.247000 7 site-packages/torch/utils/_pytree.py:646] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
 PyTorch version: 2.15.0+cu132
 Transformers version: 5.24.1
 PEFT version: 0.21.2
@@ -95,10 +93,6 @@ print(f"Parameters: {model.num_parameters():,}")
 
 ```text Output
 Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
-config.json:   0%|          | 0.00/5.91k [00:00<?, ?B/s]
-configuration_lfm3_omni.py:   0%|          | 0.00/14.6k [00:00<?, ?B/s]
-configuration_lfm3_vl.py:   0%|          | 0.00/9.16k [00:00<?, ?B/s]
-configuration_lfm3.py:   0%|          | 0.00/6.11k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
 - configuration_lfm3.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
@@ -110,9 +104,6 @@ configuration_lfm3.py:   0%|          | 0.00/6.11k [00:00<?, ?B/s]
 - configuration_lfm3_omni.py
 - configuration_lfm3_vl.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
-modeling_lfm3_omni.py:   0%|          | 0.00/98.3k [00:00<?, ?B/s]
-modeling_lfm3.py:   0%|          | 0.00/42.4k [00:00<?, ?B/s]
-lfm3_conv.py:   0%|          | 0.00/8.53k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
 - lfm3_conv.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
@@ -120,7 +111,6 @@ lfm3_conv.py:   0%|          | 0.00/8.53k [00:00<?, ?B/s]
 - modeling_lfm3.py
 - lfm3_conv.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
-modeling_lfm3_vl.py:   0%|          | 0.00/45.0k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
 - modeling_lfm3_vl.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
@@ -135,16 +125,7 @@ modeling_lfm3_vl.py:   0%|          | 0.00/45.0k [00:00<?, ?B/s]
 [ERROR] `past_key_values` is part of Lfm3VlForConditionalGeneration.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3_vl.py.
 [ERROR] `past_key_values` is part of Lfm3OmniModel.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3_omni.py.
 [ERROR] `past_key_values` is part of Lfm3OmniForConditionalGeneration.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3_omni.py.
-model.safetensors: reconstructing file:   0%|          |  0.00B / 4.33GB            
-model.safetensors: downloading bytes:           |  0.00B            
-Loading weights:   0%|          | 0/665 [00:00<?, ?it/s]
-generation_config.json:   0%|          | 0.00/392 [00:00<?, ?B/s]
 [transformers] The following generation flags are not valid and may be ignored: ['temperature', 'top_k']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
-processor_config.json:   0%|          | 0.00/2.37k [00:00<?, ?B/s]
-chat_template.jinja:   0%|          | 0.00/13.5k [00:00<?, ?B/s]
-processing_lfm3_omni.py:   0%|          | 0.00/39.0k [00:00<?, ?B/s]
-modeling_liquid_codec.py:   0%|          | 0.00/17.9k [00:00<?, ?B/s]
-configuration_liquid_codec.py:   0%|          | 0.00/5.40k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
 - configuration_liquid_codec.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
@@ -156,23 +137,12 @@ configuration_liquid_codec.py:   0%|          | 0.00/5.40k [00:00<?, ?B/s]
 - processing_lfm3_omni.py
 - modeling_liquid_codec.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
-config.json:   0%|          | 0.00/512 [00:00<?, ?B/s]
-audio_tokenizer/model.safetensors: reconstructing file:   0%|          |  0.00B /  147MB            
-audio_tokenizer/model.safetensors: downloading bytes:           |  0.00B            
-Loading weights:   0%|          | 0/203 [00:00<?, ?it/s]
-image_processing_lfm3_vl.py:   0%|          | 0.00/12.0k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
 - image_processing_lfm3_vl.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
-feature_extraction_lfm3_omni.py:   0%|          | 0.00/8.94k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
 - feature_extraction_lfm3_omni.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
-tokenizer_config.json:   0%|          | 0.00/674 [00:00<?, ?B/s]
-tokenizer.json: reconstructing file:   0%|          |  0.00B / 17.9MB            
-tokenizer.json: downloading bytes:           |  0.00B            
-video_preprocessor_config.json:   0%|          | 0.00/706 [00:00<?, ?B/s]
-video_processing_lfm3_vl.py:   0%|          | 0.00/17.2k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
 - video_processing_lfm3_vl.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
@@ -218,17 +188,8 @@ test_raw = test_raw.map(flatten, remove_columns=test_raw.column_names)
 
 {/* OUTPUT:start */}
 ```text Output
-README.md:   0%|          | 0.00/1.02k [00:00<?, ?B/s]
-data/train-00000-of-00016.parquet: reconstructing file:   0%|          |  0.00B /  464MB            
-data/train-00000-of-00016.parquet: downloading bytes:           |  0.00B            
-data/train-00001-of-00016.parquet: reconstructing file:   0%|          |  0.00B /  468MB            
-data/train-00001-of-00016.parquet: downloading bytes:           |  0.00B            
 Generating train split: 0 examples [00:00, ? examples/s]
-data/test-00000-of-00001.parquet: reconstructing file:   0%|          |  0.00B /  406MB            
-data/test-00000-of-00001.parquet: downloading bytes:           |  0.00B            
 Generating test split: 0 examples [00:00, ? examples/s]
-Map:   0%|          | 0/6568 [00:00<?, ? examples/s]
-Map:   0%|          | 0/2766 [00:00<?, ? examples/s]
 ```
 {/* OUTPUT:end */}
 
@@ -268,7 +229,6 @@ for row in train_raw.select(range(3)):
 
 {/* OUTPUT:start */}
 ```text Output
-
 'Add fresh basil'
 HassShoppingListAddItem|$item=fresh basil
 ```
@@ -276,7 +236,6 @@ HassShoppingListAddItem|$item=fresh basil
 <video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/omni-voice-commands/omni-voice-commands-1.wav"></video>
 
 ```text Output
-
 'turn the volume down in study'
 HassSetVolumeRelative|$volume_step=decrease volume|$area=study
 ```
@@ -284,7 +243,6 @@ HassSetVolumeRelative|$volume_step=decrease volume|$area=study
 <video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/omni-voice-commands/omni-voice-commands-2.wav"></video>
 
 ```text Output
-
 'increase the brightness to seventy'
 HassLightSet|$brightness=70
 ```
@@ -427,7 +385,6 @@ report("before", scores_before)
 
 {/* OUTPUT:start */}
 ```text Output
-Evaluating:   0%|          | 0/397 [00:00<?, ?it/s]
 /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3_omni.py:426: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
   attention_mask = create_sliding_window_causal_mask(
 [transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
@@ -598,7 +555,6 @@ report("after", scores_after)
 
 {/* OUTPUT:start */}
 ```text Output
-Evaluating:   0%|          | 0/397 [00:00<?, ?it/s]
    'please tell me the date'
       → 'HassGetCurrentDate'
       'HassGetCurrentDate'
@@ -641,8 +597,6 @@ print(f"Merged model saved to: {output_dir}")
 
 {/* OUTPUT:start */}
 ```text Output
-Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
-Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
 Merged model saved to: ./omni-sft-model-merged
 ```
 {/* OUTPUT:end */}

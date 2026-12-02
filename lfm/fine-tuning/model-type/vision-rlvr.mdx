@@ -60,8 +60,6 @@ print(f"Precision: {dtype}")
 <Accordion title="Output">
 
 ```text Output
-W1202 13:27:28.911000 7 site-packages/torch/utils/_pytree.py:630] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
-W1202 13:27:28.957000 7 site-packages/torch/utils/_pytree.py:630] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
 PyTorch version: 2.14.1+cu130
 Transformers version: 5.24.1
 TRL version: 1.16.0
@@ -105,23 +103,12 @@ print(f"Parameters: {model.num_parameters():,}")
 
 ```text Output
 Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
-config.json:   0%|          | 0.00/2.90k [00:00<?, ?B/s]
-model.safetensors: reconstructing file:   0%|          |  0.00B / 3.84GB            
-model.safetensors: downloading bytes:           |  0.00B            
-Loading weights:   0%|          | 0/424 [00:00<?, ?it/s]
-generation_config.json:   0%|          | 0.00/355 [00:00<?, ?B/s]
-processor_config.json:   0%|          | 0.00/1.53k [00:00<?, ?B/s]
-chat_template.jinja:   0%|          | 0.00/12.1k [00:00<?, ?B/s]
-processing_lfm3_vl.py:   0%|          | 0.00/12.2k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
 - processing_lfm3_vl.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
-image_processing_lfm3_vl.py:   0%|          | 0.00/12.0k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
 - image_processing_lfm3_vl.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
-configuration_lfm3_vl.py:   0%|          | 0.00/9.14k [00:00<?, ?B/s]
-configuration_lfm3.py:   0%|          | 0.00/6.11k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
 - configuration_lfm3.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
@@ -129,10 +116,6 @@ configuration_lfm3.py:   0%|          | 0.00/6.11k [00:00<?, ?B/s]
 - configuration_lfm3_vl.py
 - configuration_lfm3.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
-tokenizer_config.json:   0%|          | 0.00/1.76k [00:00<?, ?B/s]
-tokenizer.json: reconstructing file:   0%|          |  0.00B / 17.9MB            
-tokenizer.json: downloading bytes:           |  0.00B            
-video_processing_lfm3_vl.py:   0%|          | 0.00/17.2k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
 - video_processing_lfm3_vl.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
@@ -163,13 +146,6 @@ print(dataset)
 
 {/* OUTPUT:start */}
 ```text Output
-README.md:   0%|          | 0.00/519 [00:00<?, ?B/s]
-data/train-00000-of-00001.parquet: reconstructing file:   0%|          |  0.00B /  344MB            
-data/train-00000-of-00001.parquet: downloading bytes:           |  0.00B            
-data/test-00000-of-00001.parquet: reconstructing file:   0%|          |  0.00B / 38.2MB            
-data/test-00000-of-00001.parquet: downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/68686 [00:00<?, ? examples/s]
-Generating test split:   0%|          | 0/7632 [00:00<?, ? examples/s]
 DatasetDict({
     train: Dataset({
         features: ['image', 'latex'],
@@ -193,7 +169,6 @@ example["image"]
 
 {/* OUTPUT:start */}
 ```text Output
-
 Reference LaTeX:
 \langle A + | A - \rangle = \det \left( \frac { C ^ { \dagger } C } { C ^ { \dagger } C + M ^ { 2 } } \right) ^ { 1 / 2 } .
 ```
@@ -229,7 +204,6 @@ print(train_dataset)
 
 {/* OUTPUT:start */}
 ```text Output
-Map:   0%|          | 0/240 [00:00<?, ? examples/s]
 Dataset({
     features: ['image', 'latex', 'prompt'],
     num_rows: 240
@@ -338,7 +312,6 @@ show(baseline, "Before training")
 
 {/* OUTPUT:start */}
 ```text Output
-Evaluating:   0%|          | 0/2 [00:00<?, ?it/s]
 [transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
 [transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
 Before training: format 100.0% | exact match 38.0% | similarity 0.909 | 535 output tokens
@@ -473,7 +446,6 @@ show(trained, "After training")
 
 {/* OUTPUT:start */}
 ```text Output
-Evaluating:   0%|          | 0/2 [00:00<?, ?it/s]
 Before training: format 100.0% | exact match 38.0% | similarity 0.909 | 535 output tokens
 After training: format 100.0% | exact match 47.0% | similarity 0.948 | 323 output tokens
 ```
@@ -578,7 +550,6 @@ print(f"Merged model saved to: {output_dir}")
 
 {/* OUTPUT:start */}
 ```text Output
-Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
 Merged model saved to: ./vision-grpo-model-merged
 ```
 {/* OUTPUT:end */}

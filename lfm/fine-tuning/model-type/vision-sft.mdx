@@ -58,8 +58,6 @@ print(f"Precision: {dtype}")
 <Accordion title="Output">
 
 ```text Output
-W1202 13:23:54.187000 7 site-packages/torch/utils/_pytree.py:630] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
-W1202 13:23:54.235000 7 site-packages/torch/utils/_pytree.py:630] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
 PyTorch version: 2.14.1+cu130
 Transformers version: 5.24.1
 TRL version: 1.16.0
@@ -104,23 +102,12 @@ print(f"Parameters: {model.num_parameters():,}")
 
 ```text Output
 Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
-config.json:   0%|          | 0.00/2.90k [00:00<?, ?B/s]
-model.safetensors: reconstructing file:   0%|          |  0.00B / 3.84GB            
-model.safetensors: downloading bytes:           |  0.00B            
-Loading weights:   0%|          | 0/424 [00:00<?, ?it/s]
-generation_config.json:   0%|          | 0.00/355 [00:00<?, ?B/s]
-processor_config.json:   0%|          | 0.00/1.53k [00:00<?, ?B/s]
-chat_template.jinja:   0%|          | 0.00/12.1k [00:00<?, ?B/s]
-processing_lfm3_vl.py:   0%|          | 0.00/12.2k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
 - processing_lfm3_vl.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
-image_processing_lfm3_vl.py:   0%|          | 0.00/12.0k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
 - image_processing_lfm3_vl.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
-configuration_lfm3_vl.py:   0%|          | 0.00/9.14k [00:00<?, ?B/s]
-configuration_lfm3.py:   0%|          | 0.00/6.11k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
 - configuration_lfm3.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
@@ -128,10 +115,6 @@ configuration_lfm3.py:   0%|          | 0.00/6.11k [00:00<?, ?B/s]
 - configuration_lfm3_vl.py
 - configuration_lfm3.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
-tokenizer_config.json:   0%|          | 0.00/1.76k [00:00<?, ?B/s]
-tokenizer.json: reconstructing file:   0%|          |  0.00B / 17.9MB            
-tokenizer.json: downloading bytes:           |  0.00B            
-video_processing_lfm3_vl.py:   0%|          | 0.00/17.2k [00:00<?, ?B/s]
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
 - video_processing_lfm3_vl.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
@@ -157,23 +140,6 @@ print(dataset)
 
 {/* OUTPUT:start */}
 ```text Output
-README.md:   0%|          | 0.00/27.0 [00:00<?, ?B/s]
-dataset_infos.json:   0%|          | 0.00/1.05k [00:00<?, ?B/s]
-data/train-00000-of-00004-b4aaeceff1d90e(…): reconstructing file:   0%|          |  0.00B /  490MB            
-data/train-00000-of-00004-b4aaeceff1d90e(…): downloading bytes:           |  0.00B            
-data/train-00001-of-00004-7dbbe248962764(…): reconstructing file:   0%|          |  0.00B /  441MB            
-data/train-00001-of-00004-7dbbe248962764(…): downloading bytes:           |  0.00B            
-data/train-00002-of-00004-688fe1305a55e5(…): reconstructing file:   0%|          |  0.00B /  444MB            
-data/train-00002-of-00004-688fe1305a55e5(…): downloading bytes:           |  0.00B            
-data/train-00003-of-00004-2d0cd200555ed7(…): reconstructing file:   0%|          |  0.00B /  456MB            
-data/train-00003-of-00004-2d0cd200555ed7(…): downloading bytes:           |  0.00B            
-data/validation-00000-of-00001-cc3c5779f(…): reconstructing file:   0%|          |  0.00B /  242MB            
-data/validation-00000-of-00001-cc3c5779f(…): downloading bytes:           |  0.00B            
-data/test-00000-of-00001-9c204eb3f4e1179(…): reconstructing file:   0%|          |  0.00B /  234MB            
-data/test-00000-of-00001-9c204eb3f4e1179(…): downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/800 [00:00<?, ? examples/s]
-Generating validation split:   0%|          | 0/100 [00:00<?, ? examples/s]
-Generating test split:   0%|          | 0/100 [00:00<?, ? examples/s]
 DatasetDict({
     train: Dataset({
         features: ['image', 'ground_truth'],
@@ -202,7 +168,6 @@ example["image"].resize((example["image"].width * 500 // example["image"].height
 
 {/* OUTPUT:start */}
 ```text Output
-
 Picture: 864×1296 pixels
 
 Labels:
@@ -435,10 +400,6 @@ print(json.dumps(train_dataset[1]["messages"][2], indent=2, ensure_ascii=False)[
 
 {/* OUTPUT:start */}
 ```text Output
-Filter:   0%|          | 0/800 [00:00<?, ? examples/s]
-Filter:   0%|          | 0/100 [00:00<?, ? examples/s]
-Filter:   0%|          | 0/100 [00:00<?, ? examples/s]
-Map:   0%|          | 0/770 [00:00<?, ? examples/s]
 770 training receipts, 96 test receipts
 {
   "role": "assistant",
@@ -643,7 +604,6 @@ show(finetuned, "After training")
 
 {/* OUTPUT:start */}
 ```text Output
-Evaluating:   0%|          | 0/3 [00:00<?, ?it/s]
 Before training: valid JSON 93.8% | field accuracy 55.6% | exact match 3.1% | 2078 output tokens
 After training: valid JSON 100.0% | field accuracy 87.7% | exact match 36.5% | 208 output tokens
 ```
@@ -805,7 +765,6 @@ print(f"Merged model saved to: {output_dir}")
 
 {/* OUTPUT:start */}
 ```text Output
-Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
 Merged model saved to: ./vision-sft-model-merged
 ```
 {/* OUTPUT:end */}

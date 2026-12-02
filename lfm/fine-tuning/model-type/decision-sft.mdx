@@ -75,8 +75,6 @@ print(f"Precision: {dtype}")
 <Accordion title="Output">
 
 ```text Output
-W1202 13:06:14.076000 7 site-packages/torch/utils/_pytree.py:646] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
-W1202 13:06:14.126000 7 site-packages/torch/utils/_pytree.py:646] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
 PyTorch version: 2.15.0+cu132
 Transformers version: 5.19.0
 TRL version: 1.15.0
@@ -119,9 +117,6 @@ print(f"Parameters: {model.num_parameters():,}")
 <Accordion title="Output">
 
 ```text Output
-Downloading bytes:           |  0.00B            
-Reconstructing (incomplete total...): |          |  0.00B /  0.00B            
-Fetching 15 files:   0%|          | 0/15 [00:00<?, ?it/s]
 Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
 [transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/d1-3B:
 - hybrid.py
@@ -134,7 +129,6 @@ Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF
 - lfm2_vl.py
 - runner.py
 . Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
-Loading weights:   0%|          | 0/707 [00:00<?, ?it/s]
 Parameters: 3,123,483,888
 ```
 
@@ -193,7 +187,6 @@ print(rendered_prompt)
 <|startoftext|><|im_start|>user
 I was charged twice this month, please refund one of them.
 
-
 QUESTION:
 Which team should handle this?
 
@@ -231,13 +224,6 @@ print(f"Test samples: {len(test_dataset)}")
 
 {/* OUTPUT:start */}
 ```text Output
-README.md:   0%|          | 0.00/16.6k [00:00<?, ?B/s]
-data/train-00000-of-00001.parquet: reconstructing file:   0%|          |  0.00B /  294kB            
-data/train-00000-of-00001.parquet: downloading bytes:           |  0.00B            
-data/test-00000-of-00001.parquet: reconstructing file:   0%|          |  0.00B / 91.4kB            
-data/test-00000-of-00001.parquet: downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/9993 [00:00<?, ? examples/s]
-Generating test split:   0%|          | 0/3076 [00:00<?, ? examples/s]
 Train samples: 3000
 Test samples: 100
 ```
@@ -393,15 +379,12 @@ print(f"\nCompletion: {train_dataset_sft[0]['completion']!r}")
 
 {/* OUTPUT:start */}
 ```text Output
-Map:   0%|          | 0/2694 [00:00<?, ? examples/s]
-Map:   0%|          | 0/300 [00:00<?, ? examples/s]
 Train samples: 2694
 Eval samples: 300
 
 Prompt:
 <|startoftext|><|im_start|>user
 Whats the process of tranfering money into an account?
-
 
 QUESTION:
 Which intent does this banking customer message express?
@@ -463,7 +446,6 @@ Options:
 Reply with the option code only.<|im_end|>
 <|im_start|>assistant
 
-
 Completion: '36<|im_end|>'
 ```
 {/* OUTPUT:end */}
@@ -520,7 +502,6 @@ print(f"Baseline accuracy: {baseline_accuracy:.1%}")
 
 {/* OUTPUT:start */}
 ```text Output
-  0%|          | 0/7 [00:00<?, ?it/s]
 Baseline accuracy: 83.0%
 ```
 {/* OUTPUT:end */}
@@ -544,12 +525,6 @@ model = AutoModelForImageTextToText.from_pretrained(
     # quantization_config=BitsAndBytesConfig(load_in_4bit=True),  # for QLoRA
 )
 ```
-
-{/* OUTPUT:start */}
-```text Output
-Loading weights:   0%|          | 0/707 [00:00<?, ?it/s]
-```
-{/* OUTPUT:end */}
 
 The task is text-only, so the code adapts only the language model: its attention projections (`q_proj`, `k_proj`, `v_proj`, `out_proj`), its short convolutions (`in_proj`, `out_proj`), and its MLP (`w1`, `w2`, `w3`). The vision encoder uses some of the same names, so `exclude_modules` keeps it frozen.
 
@@ -613,16 +588,6 @@ trainer.model.print_trainable_parameters()
 
 {/* OUTPUT:start */}
 ```text Output
-Adding EOS to train dataset:   0%|          | 0/2694 [00:00<?, ? examples/s]
-Tokenizing train dataset:   0%|          | 0/2694 [00:00<?, ? examples/s]
-Building labels for train dataset:   0%|          | 0/2694 [00:00<?, ? examples/s]
-Truncating train dataset:   0%|          | 0/2694 [00:00<?, ? examples/s]
-Dropping fully masked examples from train dataset:   0%|          | 0/2694 [00:00<?, ? examples/s]
-Adding EOS to eval dataset:   0%|          | 0/300 [00:00<?, ? examples/s]
-Tokenizing eval dataset:   0%|          | 0/300 [00:00<?, ? examples/s]
-Building labels for eval dataset:   0%|          | 0/300 [00:00<?, ? examples/s]
-Truncating eval dataset:   0%|          | 0/300 [00:00<?, ? examples/s]
-Dropping fully masked examples from eval dataset:   0%|          | 0/300 [00:00<?, ? examples/s]
 [RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
 trainable params: 24,461,312 || all params: 3,147,945,200 || trainable%: 0.7771
 ```
@@ -699,9 +664,6 @@ print(f"Fine-tuned accuracy: {finetuned_accuracy:.1%}")
 
 {/* OUTPUT:start */}
 ```text Output
-Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
-Loading weights:   0%|          | 0/707 [00:00<?, ?it/s]
-  0%|          | 0/7 [00:00<?, ?it/s]
 Baseline accuracy:   83.0%
 Fine-tuned accuracy: 88.0%
 ```

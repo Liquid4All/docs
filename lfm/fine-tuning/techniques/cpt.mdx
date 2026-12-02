@@ -78,8 +78,6 @@ print(f"Precision: {dtype}")
 <Accordion title="Output">
 
 ```text Output
-W1202 13:20:16.568000 7 site-packages/torch/utils/_pytree.py:630] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
-W1202 13:20:16.621000 7 site-packages/torch/utils/_pytree.py:630] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
 PyTorch version: 2.14.1+cu130
 Transformers version: 5.24.1
 TRL version: 1.16.0
@@ -117,16 +115,6 @@ print(f"Parameters: {model.num_parameters():,}")
 
 ```text Output
 Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
-config.json:   0%|          | 0.00/1.45k [00:00<?, ?B/s]
-model.safetensors: reconstructing file:   0%|          |  0.00B / 3.46GB            
-model.safetensors: downloading bytes:           |  0.00B            
-Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]
-generation_config.json:   0%|          | 0.00/328 [00:00<?, ?B/s]
-tokenizer_config.json:   0%|          | 0.00/1.54k [00:00<?, ?B/s]
-tokenizer.json: reconstructing file:   0%|          |  0.00B / 17.9MB            
-tokenizer.json: downloading bytes:           |  0.00B            
-special_tokens_map.json:   0%|          | 0.00/92.0 [00:00<?, ?B/s]
-chat_template.jinja:   0%|          | 0.00/12.1k [00:00<?, ?B/s]
 Parameters: 1,728,801,536
 ```
 
@@ -152,14 +140,6 @@ stream = load_dataset(dataset_id, "20231101.tr", split="train", streaming=True).
 # Out-of-distribution check: Turkish web pages (news, forums, shops), a different register from Wikipedia
 web = load_dataset(ood_dataset_id, name="tur_Latn", split="test", streaming=True)
 ```
-
-{/* OUTPUT:start */}
-```text Output
-README.md:   0%|          | 0.00/131k [00:00<?, ?B/s]
-README.md:   0%|          | 0.00/329k [00:00<?, ?B/s]
-Resolving data files:   0%|          | 0/30 [00:00<?, ?it/s]
-```
-{/* OUTPUT:end */}
 
 The end-of-sequence token at the end of each article teaches the model where documents end.
 
@@ -287,55 +267,6 @@ print(f"TurBLiMP accuracy before training: {sum(original_passed) / len(pairs):.1
 
 {/* OUTPUT:start */}
 ```text Output
-README.md:   0%|          | 0.00/4.52k [00:00<?, ?B/s]
-data/anaphor_agreement-00000-of-00001.pa(…): reconstructing file:   0%|          |  0.00B / 45.3kB            
-data/anaphor_agreement-00000-of-00001.pa(…): downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/argument_structure_ditransitive-000(…): reconstructing file:   0%|          |  0.00B / 41.3kB            
-data/argument_structure_ditransitive-000(…): downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/argument_structure_transitive-00000(…): reconstructing file:   0%|          |  0.00B / 35.4kB            
-data/argument_structure_transitive-00000(…): downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/binding-00000-of-00001.parquet: reconstructing file:   0%|          |  0.00B / 40.5kB            
-data/binding-00000-of-00001.parquet: downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/determiners-00000-of-00001.parquet: reconstructing file:   0%|          |  0.00B / 38.9kB            
-data/determiners-00000-of-00001.parquet: downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/ellipsis-00000-of-00001.parquet: reconstructing file:   0%|          |  0.00B / 44.3kB            
-data/ellipsis-00000-of-00001.parquet: downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/irregular_forms-00000-of-00001.parq(…): reconstructing file:   0%|          |  0.00B / 38.2kB            
-data/irregular_forms-00000-of-00001.parq(…): downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/island_effects-00000-of-00001.parqu(…): reconstructing file:   0%|          |  0.00B / 38.2kB            
-data/island_effects-00000-of-00001.parqu(…): downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/nominalization-00000-of-00001.parqu(…): reconstructing file:   0%|          |  0.00B / 45.6kB            
-data/nominalization-00000-of-00001.parqu(…): downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/npi_licensing-00000-of-00001.parque(…): reconstructing file:   0%|          |  0.00B / 37.2kB            
-data/npi_licensing-00000-of-00001.parque(…): downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/passives-00000-of-00001.parquet: reconstructing file:   0%|          |  0.00B / 42.5kB            
-data/passives-00000-of-00001.parquet: downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/quantifiers-00000-of-00001.parquet: reconstructing file:   0%|          |  0.00B / 35.8kB            
-data/quantifiers-00000-of-00001.parquet: downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/relative_clauses-00000-of-00001.par(…): reconstructing file:   0%|          |  0.00B / 51.4kB            
-data/relative_clauses-00000-of-00001.par(…): downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/scrambling-00000-of-00001.parquet: reconstructing file:   0%|          |  0.00B / 42.0kB            
-data/scrambling-00000-of-00001.parquet: downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/subject_agreement-00000-of-00001.pa(…): reconstructing file:   0%|          |  0.00B / 39.0kB            
-data/subject_agreement-00000-of-00001.pa(…): downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
-data/suspended_affixation-00000-of-00001(…): reconstructing file:   0%|          |  0.00B / 39.8kB            
-data/suspended_affixation-00000-of-00001(…): downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/1000 [00:00<?, ? examples/s]
 TurBLiMP accuracy before training: 69.2%
 ```
 {/* OUTPUT:end */}
@@ -409,14 +340,6 @@ trainer.model.print_trainable_parameters()
   warnings.warn(f"`{old}` is deprecated and will be removed in v6. Use `{new}` instead.", FutureWarning)
 /usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
   warnings.warn(
-Adding EOS to train dataset:   0%|          | 0/3000 [00:00<?, ? examples/s]
-Tokenizing train dataset:   0%|          | 0/3000 [00:00<?, ? examples/s]
-Building labels for train dataset:   0%|          | 0/3000 [00:00<?, ? examples/s]
-Packing train dataset:   0%|          | 0/3000 [00:00<?, ? examples/s]
-Adding EOS to eval dataset:   0%|          | 0/100 [00:00<?, ? examples/s]
-Tokenizing eval dataset:   0%|          | 0/100 [00:00<?, ? examples/s]
-Building labels for eval dataset:   0%|          | 0/100 [00:00<?, ? examples/s]
-Packing eval dataset:   0%|          | 0/100 [00:00<?, ? examples/s]
 [RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
 trainable params: 64,421,888 || all params: 1,793,223,424 || trainable%: 3.5925
 ```
@@ -495,7 +418,6 @@ for p in most_improved:
 
 {/* OUTPUT:start */}
 ```text Output
-
 🧩 argument structure ditransitive: 59% -> 80%
    ✅ grammatical:   Bu öğretmen öğrencilere bol bol kitap okumalarını tavsiye etti.
    ❌ ungrammatical: Bu öğretmen öğrencileri bol bol kitap okumalarını tavsiye etti.
@@ -576,7 +498,6 @@ print(f"Merged model saved to: {output_dir}")
 
 {/* OUTPUT:start */}
 ```text Output
-Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
 Merged model saved to: ./cpt-model-merged
 ```
 {/* OUTPUT:end */}

@@ -85,8 +85,6 @@ print(f"Precision: {dtype}")
 <Accordion title="Output">
 
 ```text Output
-W1202 13:20:08.231000 7 site-packages/torch/utils/_pytree.py:630] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
-W1202 13:20:08.283000 7 site-packages/torch/utils/_pytree.py:630] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.
 PyTorch version: 2.14.1+cu130
 Transformers version: 5.24.1
 TRL version: 1.16.0
@@ -127,16 +125,6 @@ print(f"Parameters: {model.num_parameters():,}")
 
 ```text Output
 Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
-config.json:   0%|          | 0.00/1.45k [00:00<?, ?B/s]
-model.safetensors: reconstructing file:   0%|          |  0.00B / 3.46GB            
-model.safetensors: downloading bytes:           |  0.00B            
-Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]
-generation_config.json:   0%|          | 0.00/328 [00:00<?, ?B/s]
-tokenizer_config.json:   0%|          | 0.00/1.54k [00:00<?, ?B/s]
-tokenizer.json: reconstructing file:   0%|          |  0.00B / 17.9MB            
-tokenizer.json: downloading bytes:           |  0.00B            
-special_tokens_map.json:   0%|          | 0.00/92.0 [00:00<?, ?B/s]
-chat_template.jinja:   0%|          | 0.00/12.1k [00:00<?, ?B/s]
 Parameters: 1,728,801,536
 ```
 
@@ -161,19 +149,6 @@ print(dataset)
 
 {/* OUTPUT:start */}
 ```text Output
-README.md:   0%|          | 0.00/1.97k [00:00<?, ?B/s]
-train.parquet: reconstructing file:   0%|          |  0.00B / 6.94MB            
-train.parquet: downloading bytes:           |  0.00B            
-test.parquet: reconstructing file:   0%|          |  0.00B /  605kB            
-test.parquet: downloading bytes:           |  0.00B            
-test_unseen.parquet: reconstructing file:   0%|          |  0.00B /  359kB            
-test_unseen.parquet: downloading bytes:           |  0.00B            
-showcase.parquet: reconstructing file:   0%|          |  0.00B / 22.5kB            
-showcase.parquet: downloading bytes:           |  0.00B            
-Generating train split:   0%|          | 0/6000 [00:00<?, ? examples/s]
-Generating test split:   0%|          | 0/500 [00:00<?, ? examples/s]
-Generating test_unseen split:   0%|          | 0/300 [00:00<?, ? examples/s]
-Generating showcase split:   0%|          | 0/6 [00:00<?, ? examples/s]
 DatasetDict({
     train: Dataset({
         features: ['id', 'doc_type', 'language', 'schema', 'document', 'extraction'],
@@ -206,7 +181,6 @@ print(f"\nGold extraction:\n{json.dumps(json.loads(example['extraction']), inden
 
 {/* OUTPUT:start */}
 ```text Output
-
 Document type: medical_appointment (en)
 
 Document:
@@ -303,7 +277,6 @@ print(tokenizer.apply_chat_template(train_dataset[0]["prompt"] + train_dataset[0
 
 {/* OUTPUT:start */}
 ```text Output
-Map:   0%|          | 0/6000 [00:00<?, ? examples/s]
 8TR
 Patient ref: PT-204817
 Previous appt: 12 September 2024
@@ -460,10 +433,6 @@ trainer.model.print_trainable_parameters()
   warnings.warn(f"`{old}` is deprecated and will be removed in v6. Use `{new}` instead.", FutureWarning)
 /usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
   warnings.warn(
-Tokenizing train dataset:   0%|          | 0/6000 [00:00<?, ? examples/s]
-Building labels for train dataset:   0%|          | 0/6000 [00:00<?, ? examples/s]
-Truncating train dataset:   0%|          | 0/6000 [00:00<?, ? examples/s]
-Dropping fully masked examples from train dataset:   0%|          | 0/6000 [00:00<?, ? examples/s]
 [RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
 trainable params: 16,105,472 || all params: 1,744,907,008 || trainable%: 0.9230
 ```
@@ -546,8 +515,6 @@ show(finetuned, "After training")
 
 {/* OUTPUT:start */}
 ```text Output
-Evaluating test:   0%|          | 0/13 [00:00<?, ?it/s]
-Evaluating test_unseen:   0%|          | 0/13 [00:00<?, ?it/s]
 Before training
    test         valid JSON 70.0% | field accuracy 29.3% | exact match 1.0%
    test_unseen  valid JSON 69.5% | field accuracy 20.3% | exact match 0.5%
@@ -592,7 +559,6 @@ for example in dataset["showcase"]:
 
 {/* OUTPUT:start */}
 ```text Output
-
 📄 real_estate_listing (fr)
 T0IT & TERRAIN IMM0BILIER — Agence des Lilas
 RÉF. BlEN : TT-2025-0274
@@ -819,7 +785,6 @@ print(f"Merged model saved to: {output_dir}")
 
 {/* OUTPUT:start */}
 ```text Output
-Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]
 Merged model saved to: ./sft-model-merged
 ```
 {/* OUTPUT:end */}
