@@ -221,7 +221,7 @@ Labels:
 }
 ```
 
-<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-1.png" alt="Output" />
+<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-1.png" alt="Output"></img>
 {/* OUTPUT:end */}
 
 **Define the schema.** The code turns CORD's labels into a fixed schema: the purchased items in printed order, then the totals and the payment. Every value is copied exactly as printed (`"24,000"`, `"2 x"`), and a field that is not on the receipt is `null`. Item modifiers printed under an item (a size, a topping, the sugar level) are left out. A few receipts have two values for one field (for example two cash payments). They don't fit the schema, so the code drops them.
@@ -639,7 +639,7 @@ for example in dataset["test"].select([3, 17, 42]):
 ```
 
 {/* OUTPUT:start */}
-<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-2.png" alt="Output" />
+<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-2.png" alt="Output"></img>
 
 ```text Output
 🧠 Fine-tuned reasoning:
@@ -666,7 +666,7 @@ change               null                     ❌ (missing)                    �
 card                 null                     ❌ (missing)                    ✅ null
 ```
 
-<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-3.png" alt="Output" />
+<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-3.png" alt="Output"></img>
 
 ```text Output
 🧠 Fine-tuned reasoning:
@@ -693,7 +693,7 @@ change               "Rp. 0"                  ❌ (missing)                    �
 card                 null                     ❌ (missing)                    ✅ null
 ```
 
-<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-4.png" alt="Output" />
+<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-4.png" alt="Output"></img>
 
 ```text Output
 🧠 Fine-tuned reasoning:
