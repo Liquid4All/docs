@@ -86,7 +86,8 @@ For example, with a threshold of $10, a reload of $50, and a monthly maximum of 
 A few details:
 
 - Balances are checked about once a minute, so a reload can follow the dip by a minute, and usage can run slightly past a monthly maximum before requests stop.
-- If a reload's charge fails, nothing is charged and auto-reload turns itself off. Check your card, then turn it back on.
+- If a reload fails, auto-reload turns itself off and the Billing page says why. A declined card is not charged. Check your card, then turn auto-reload back on.
+- A monthly limit with **Stop API requests** on stays in force when a failed reload turns auto-reload off. Turning auto-reload off yourself turns the limit off too.
 - The month's usage is measured at list price, less any discount on your account.
 
 ## Invoice billing
