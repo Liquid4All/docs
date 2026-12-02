@@ -127,6 +127,10 @@ grep -r '/>' --include="*.mdx" --include="*.md" .
 
 `api/openapi.json` generates the endpoint pages under API reference in the Hosted API tab. Never edit it by hand: it is exported from the console repository's endpoint registry (`apps/web/lib/api/docs.ts`) with `bun run openapi:export`. Change the endpoint docs there and re-export. See the README's "Liquid API Reference" section.
 
+### Verifying model specifications
+
+Cross-check hosted model limits and capabilities against the release card, exact checkpoint configuration, and live Console/API. Catalog metadata alone is not proof of a serving limit. Test accepted requests and boundary rejections for numeric API limits, and record failures or unresolved mismatches. An accepted output-token budget does not test long-input accuracy or quality. Use the released context window when a larger configuration value has not been validated by the model release, and link the supporting release source in the model catalog.
+
 ## Sidebar Navigation
 
 Each tab in `docs.json` has one wrapper group named after the tab (`{"group": "LFM", "pages": [...]}`). Add new sections inside the wrapper's `pages` as nested groups with `"expanded": false`, not as new top-level groups.

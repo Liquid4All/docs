@@ -113,7 +113,7 @@ completion = client.chat.completions.create(
 )
 ```
 
-A message can carry several images. Models that don't take images return `400`. See [Models](/api/models) for which models do.
+A message can carry several images. Tool messages can also include `image_url` parts alongside tool results, using the same image formats and limits. Models that don't take images return `400`. See [Models](/api/models) for which models do.
 
 ## Related
 

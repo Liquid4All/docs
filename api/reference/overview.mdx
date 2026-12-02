@@ -19,7 +19,7 @@ https://api.liquid.ai
 
 Every request needs an API key, sent as a bearer token: `Authorization: Bearer $LIQUID_API_KEY`. Create a key on the [API keys](https://console.liquid.ai/dashboard/api-keys) page of Liquid Console; it is shown once. See the [Quickstart](/api/quickstart#create-and-export-an-api-key). To send a request from a reference page, paste your key into its playground.
 
-Model ids in the examples appear as `$MODEL_ID` (and `$DECISION_MODEL_ID` for decision models). Replace them with a model id from the [Models](https://console.liquid.ai/dashboard/models) page or [`GET /openai/v1/models`](/api/reference/models/list-models).
+Model IDs in the examples appear as `$MODEL_ID` (and `$DECISION_MODEL_ID` for decision models). Replace them with an ID from [Liquid Console](https://console.liquid.ai/dashboard/models). Use [`GET /openai/v1/models`](/api/reference/models/list-models) for generation models and [`GET /decisions/v1/models`](/api/reference/decision-models/list-decision-models) for decision models.
 
 ## Rate limits
 

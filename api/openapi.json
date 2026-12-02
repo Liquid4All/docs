@@ -3,7 +3,7 @@
   "info": {
     "title": "Liquid inference API",
     "version": "1.0.0",
-    "description": "OpenAI-compatible inference API plus native endpoints.\n\n**Authentication** — Every request needs an API key, sent as a bearer token: `Authorization: Bearer $LIQUID_API_KEY`. Create a key on the [API keys](https://console.liquid.ai/dashboard/api-keys) page of Liquid Console; it is shown once.\n\n**Batch uploads** — Batch input files are uploaded through a presigned URL from `POST /v1/files`; see the [Batch guide](https://docs.liquid.ai/api/guides/batch).\n\n**Decision models** — `POST /decisions/v1/systemone` implements TypeSafe's System One API for typed Choice, Score, and Noul decisions from decision models such as `d1.1` and `d1-ultra`."
+    "description": "OpenAI-compatible inference API plus native endpoints.\n\n**Authentication** — Every request needs an API key, sent as a bearer token: `Authorization: Bearer $LIQUID_API_KEY`. Create a key on the [API keys](https://console.liquid.ai/dashboard/api-keys) page of Liquid Console; it is shown once.\n\n**Batch uploads** — Batch input files are uploaded through a presigned URL from `POST /v1/files`; see the [Batch guide](https://docs.liquid.ai/api/guides/batch).\n\n**Decision models** — `POST /decisions/v1/systemone` implements TypeSafe's System One API. Use `d1.3-ultra`, `d1.2`, or `d1.2-ultra` for structured decisions from text, images, and audio. Only `d1.3-ultra` adds ranked choices, digit-by-digit number/date reads, and audio timestamps. See [Decisions](https://docs.liquid.ai/api/guides/decisions)."
   },
   "servers": [
     {
@@ -338,7 +338,7 @@
                   "messages": {
                     "type": "array",
                     "items": {},
-                    "description": "The conversation so far. Messages follow OpenAI role-specific content requirements. User messages may include `image_url` parts for models that take images, each a base64 `data:` URL or an http(s) URL, and `input_audio` parts (base64 WAV, `format: \"wav\"`) for models that take audio; other models return 400. Liquid downloads linked images itself before the request reaches the model, from public addresses only, and returns 400 when one cannot be downloaded or is not a PNG, JPEG, WebP, or GIF image; a request may link up to 8 images, of at most 10 MB each and 20 MB together."
+                    "description": "The conversation so far. Messages follow OpenAI role-specific content requirements. User messages may include `image_url` parts for models that take images, each a base64 `data:` URL or an http(s) URL, and `input_audio` parts (base64 WAV, `format: \"wav\"`) for models that take audio; other models return 400. Tool messages support text and `image_url` parts. Liquid downloads linked images itself before the request reaches the model, from public addresses only, and returns 400 when one cannot be downloaded or is not a PNG, JPEG, WebP, or GIF image; a request may link up to 8 images, of at most 10 MB each and 20 MB together."
                   },
                   "stream": {
                     "type": "boolean",
@@ -439,12 +439,12 @@
                     "answers": {
                       "type": "object",
                       "additionalProperties": true,
-                      "description": "One answer per question id. Choice: `choice`, `probabilities` per option, `confidence`. Score: `score` (probability-weighted, may fall between levels), `legend`, `probabilities` per level, `confidence`. Noul: `noul`, the probability of yes. Confidence runs from 0 (probability spread evenly) to 1 (all on one answer); for a Score it also counts how far the probability sits from the most likely level, so a split between the two ends of the scale is 0."
+                      "description": "One answer per question id, each repeating its `type`. Choice: `choice`, `probabilities`, `confidence`, and `order` when requested. Multiple choice: `choices` and independent `probabilities`. Score: probability-weighted `score`, `legend`, `probabilities`, `confidence`. Noul: `noul` (probability of yes). Text/number/date reads include the value, `text`, `span`, and `found`; digit-by-digit reads have `span: null` and add `confidence`. Estimates return `number`, `interval`, and `unit`. Box: `box`, `found`, `confidence`. Time: `start`, `end` in seconds, `found`. Boxes/spans/times return their matching array plus `count`, `at_least`, and `presence`. See the Decisions guide for field details."
                     },
                     "usage": {
                       "type": "object",
                       "additionalProperties": true,
-                      "description": "Token counts: { input_tokens, output_tokens }, plus `cost` in USD when the model is priced. `input_tokens` counts the state and images once and each question's own tokens. Output is always 0."
+                      "description": "Token counts: { input_tokens, output_tokens }, plus `cost` in USD when the model is priced. `input_tokens` counts the state, images, and audio once and each question's own tokens. Output is always 0."
                     }
                   }
                 }
@@ -534,7 +534,7 @@
                 "properties": {
                   "model": {
                     "type": "string",
-                    "description": "The decision model id to use. `d1:latest` and `d1-ultra:latest` always point to the newest model of their family; pin an exact id such as `d1-ultra` to keep the same model.",
+                    "description": "The decision model id to use. Use `d1.3-ultra` for ranked choices, digit-by-digit number/date reads, and audio timestamps; `d1.2` and `d1.2-ultra` also support the other typed questions and audio. `d1.2-ultra` remains available and is not deprecated. `d1:latest` and `d1-ultra:latest` follow the newest model of their family; pin an exact id to keep the same version.",
                     "example": "$DECISION_MODEL_ID"
                   },
                   "state": {
@@ -543,12 +543,17 @@
                   "images": {
                     "type": "array",
                     "items": {},
-                    "description": "Up to 8 images the questions are about, for decision models that accept images: those listing `image` in `input_modalities` from GET /decisions/v1/models, such as `d1`. Other models return 422. Each is a base64 `data:image/…;base64,` URL or a `{ \"content_type\", \"base64\" }` object: JPEG, PNG, or WebP, 5 MB each, within the 4.5 MB request body limit. Remote image URLs are not accepted. Images come before the state in the prompt, in the order sent, and every question sees all of them. On `d1` and `d1-ultra`, an image costs 1.5 input tokens per 32×32-pixel patch that covers it (`ceil(width / 32) × ceil(height / 32)` patches), rounded up per image, and a request is billed its images once, however many questions it asks. The images of a request may cover at most 10,000 patches in all, and no image may be more than 100 times as long as it is wide; either returns 422. This is an extension to the System One API; omit it to stay TypeSafe-compatible."
+                    "description": "Up to 8 images the questions are about, for models listing `image` in `input_modalities` from GET /decisions/v1/models, including `d1.3-ultra`, `d1.2`, and `d1.2-ultra`. Each is a base64 `data:image/…;base64,` URL or a `{ \"content_type\", \"base64\" }` object: JPEG, PNG, or WebP, 5 MB each, within the 4.5 MB request body limit. Remote image URLs are not accepted. Images come before the state, in order, and every question sees them. Each image costs `ceil(1.5 * ceil(width / 32) * ceil(height / 32))` input tokens, billed once per request. Images may cover at most 10,000 patches together; no image may be more than 100 times as long as it is wide. A `box` or `boxes` question needs exactly one image. Invalid images or limits return 422."
+                  },
+                  "audio": {
+                    "type": "array",
+                    "items": {},
+                    "description": "Up to 8 WAV, MP3, FLAC, or OGG clips, lasting at most 300 seconds together, for `d1.3-ultra`, `d1.2`, and `d1.2-ultra`. Each is a base64 `data:audio/…;base64,` URL or a `{ \"content_type\", \"base64\" }` object whose MIME type matches its bytes. Clips come after images and before the state. Audio costs 10 input tokens per second, rounded up per clip and billed once per request. Keep the entire JSON body under 4.5 MB. A `time` or `times` question needs exactly one clip. Unsupported audio or invalid clips return 422."
                   },
                   "questions": {
                     "type": "object",
                     "additionalProperties": true,
-                    "description": "Up to 128 named questions; answers come back under the same keys. Each has a `type` (\"choice\", \"score\", or \"noul\") and `instructions` (a string or JSON). A Choice takes `criteria` mapping 2–255 option names to a description or null; a Score takes `criteria` as an ordered list of 2–10 level descriptions; a Noul takes optional `criteria` of `{ \"true\": …, \"false\": … }`, used only when both are given and say more than a bare yes and no. A request is billed its state and images once plus each question's own tokens, so asking a state several questions in one request costs far less than asking them in separate requests. Every question still reads the whole state, so the input limits apply to the state, images, and one question together: `d1` and `d1.1` allow 65,536 tokens and `d1-ultra` 32,768, and all three 250 KB of text, and they return 422 over either."
+                    "description": "Up to 128 named questions; answers come back under the same keys. Each has a `type` and `instructions` (text or JSON). All decision models support `noul`, `choice` (2–255 named `criteria`), and `score` (2–10 ordered `criteria`). `d1.3-ultra`, `d1.2`, and `d1.2-ultra` also support `text`, `number`, `date`, `spans`, `box`, `boxes`, and `choice` with `multiple: true`. A `number` with `range: [low, high]` estimates a value; optional `step` must divide the range. Only `d1.3-ultra` supports `number` or `date` with `parts: true`, `time`, `times`, and a single-answer `choice` with `order: true` and optional `top` (1 through the number of options). Ranking cannot use `multiple: true`, and `parts` cannot be combined with `range`. `boxes`, `spans`, and `times` accept `max` from 1 to 64 (default 16). Every question reads the whole state and media: the three current models allow 65,536 input tokens and 250,000 text bytes per question including its prompt. Unsupported types, malformed questions, or exceeded limits return 422. See the Decisions guide for examples."
                   }
                 },
                 "required": [
@@ -620,7 +625,7 @@
                     "models": {
                       "type": "array",
                       "items": {},
-                      "description": "One entry per model: { name, description, release_date, input_modalities }. `input_modalities` is [\"text\"], or [\"text\", \"image\"] for a model that accepts `images`."
+                      "description": "One entry per model: { name, description, release_date, input_modalities }. `input_modalities` lists `text`, `image` when the model accepts `images`, and `audio` when it accepts audio clips. Use the exact `name` as the request model ID."
                     }
                   }
                 }
@@ -925,7 +930,7 @@
                   },
                   "endpoint": {
                     "type": "string",
-                    "description": "The endpoint every line targets: /v1/chat/completions or /v1/completions."
+                    "description": "The endpoint every line targets: /v1/chat/completions or /v1/embeddings."
                   },
                   "completion_window": {
                     "type": "string",
