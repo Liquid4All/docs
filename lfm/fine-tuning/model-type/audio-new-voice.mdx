@@ -239,7 +239,7 @@ display(Audio(waveform, rate=sr))
 Sample: Quote, On the top of the jail, continues Neild, are a watch-house and a sentry-box, where two or more guards, with dogs and firearms,
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-1.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-1.wav"></video>
 {/* OUTPUT:end */}
 
 **Encode the recordings into speech codes.** The model learns to predict the codec codes of each recording, so the code encodes every clip once, up front, with `processor.encode_audio()`: 24 kHz mono in, an array of codes out, one row per 80 ms frame with 12 codes each. This takes a couple of minutes.
@@ -449,13 +449,13 @@ for sentence, wav in zip(test_sentences[:2], before[:2]):
 The museum opens at nine o'clock and closes shortly after sunset.
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-2.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-2.wav"></video>
 
 ```text Output
 Please remember to bring your umbrella tomorrow.
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-3.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-3.wav"></video>
 {/* OUTPUT:end */}
 
 ### Step 4: Configure the trainer for SFT
@@ -582,65 +582,65 @@ for sentence, wav_before, wav_after in zip(test_sentences, before, after):
    before:
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-4.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-4.wav"></video>
 
 ```text Output
    after:
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-5.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-5.wav"></video>
 
 ```text Output
 🗣️ Please remember to bring your umbrella tomorrow.
    before:
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-6.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-6.wav"></video>
 
 ```text Output
    after:
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-7.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-7.wav"></video>
 
 ```text Output
 🗣️ Our team shipped the new feature ahead of schedule.
    before:
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-8.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-8.wav"></video>
 
 ```text Output
    after:
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-9.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-9.wav"></video>
 
 ```text Output
 🗣️ The river was calm, and the boats drifted slowly past the old bridge.
    before:
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-10.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-10.wav"></video>
 
 ```text Output
    after:
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-11.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-11.wav"></video>
 
 ```text Output
 🗣️ Can you tell me where the nearest train station is?
    before:
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-12.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-12.wav"></video>
 
 ```text Output
    after:
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-13.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-13.wav"></video>
 {/* OUTPUT:end */}
 
 A new voice is only useful if the words are still right. Transcribe the generated speech with the model's own speech recognition, and compare it with the sentences:

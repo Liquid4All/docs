@@ -253,7 +253,7 @@ for row in train_raw.select(range(3)):
 HassShoppingListAddItem|$item=fresh basil
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-voice-commands/audio-voice-commands-1.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-voice-commands/audio-voice-commands-1.wav"></video>
 
 ```text Output
 
@@ -261,7 +261,7 @@ HassShoppingListAddItem|$item=fresh basil
 HassSetVolumeRelative|$volume_step=decrease volume|$area=study
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-voice-commands/audio-voice-commands-2.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-voice-commands/audio-voice-commands-2.wav"></video>
 
 ```text Output
 
@@ -269,7 +269,7 @@ HassSetVolumeRelative|$volume_step=decrease volume|$area=study
 HassLightSet|$brightness=70
 ```
 
-<video controls height="54" src="/images/lfm/fine-tuning/outputs/audio-voice-commands/audio-voice-commands-3.wav"></video>
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-voice-commands/audio-voice-commands-3.wav"></video>
 {/* OUTPUT:end */}
 
 The recording is the whole user turn, and the function call is the assistant's answer. A short system prompt names the task. The recordings are 24 kHz, and the code resamples them to the 16 kHz the audio encoder expects.
