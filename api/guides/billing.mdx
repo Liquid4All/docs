@@ -38,6 +38,17 @@ The **This period** panel shows your estimated charges so far this month, after 
   Keep a card on file even if you hold prepaid credit. Without a card, requests pause once your trial and granted credit are used up.
 </Note>
 
+### If a charge fails
+
+A failed charge does not pause your requests right away. You have a few days to fix it:
+
+- We email the organization's admins, and the Billing page shows a notice. Both give the date by which the charge has to be paid.
+- You have **5 days** from that email. Replace the card with **Manage billing** and the failed charge is retried right away. The card on file is also retried automatically over the following days.
+- If the charge is still unpaid after the 5 days, requests are paused until it is paid.
+- If a **second charge fails** while the first is still unpaid, requests are paused at once, without waiting for the 5 days.
+
+Requests resume within a few seconds of the charge being paid. See [When requests are paused](#when-requests-are-paused).
+
 ## Credit
 
 The **Credits** panel adds up the credit your organization can use now. Usage draws credit down before anything is charged to your card. All credit expires within 364 days of being issued.
@@ -113,12 +124,12 @@ For volume pricing or a contract, [contact us](https://www.liquid.ai/connect).
 
 ## When requests are paused
 
-When your organization can't be served, the API returns `402` with `type: "insufficient_quota"` and a message naming the reason. A banner in Liquid Console says the same, and the organization's admins are emailed when credit runs low, when a charge fails, and when credit runs out with no card on file.
+When your organization can't be served, the API returns `402` with `type: "insufficient_quota"` and a message naming the reason. A banner in Liquid Console says the same, and the organization's admins are emailed when credit runs low, when a charge fails, when requests are paused for an unpaid charge or invoice, and when credit runs out with no card on file.
 
 | Status on the Billing page | Why | To resume |
 | --- | --- | --- |
 | No card on file | Credit is used up or expired, and there is no card. | Add a card, or get more credit. |
-| Payment failed | A charge to your card failed. | Replace the card. The failed charge is retried and requests resume once it is paid. |
+| Payment overdue | A charge to your card failed and is still unpaid 5 days after we emailed you, or a second charge failed while the first was unpaid. See [If a charge fails](#if-a-charge-fails). | Replace the card. The failed charges are retried and requests resume once they are paid. |
 | Monthly limit reached | This month's usage reached your auto-reload monthly maximum with **Stop API requests** on. | Raise the maximum, turn the option off, or wait for the next month. |
 | Invoice overdue | An invoice is more than 30 days past its due date. | Pay the invoice from its email or from the **Invoices** tab. |
 | On hold | Liquid AI has paused the organization. | [Contact us](https://www.liquid.ai/connect). |
