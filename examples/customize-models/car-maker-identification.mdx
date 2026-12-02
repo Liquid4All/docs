@@ -183,7 +183,7 @@ The dataset includes additional splits with various image corruptions (gaussian 
 
 ## Step 2. Baseline performance of LFM2-VL models
 
-Before embarking into any fine-tuning experiment, we need to establish a baseline performance for existing models. In this case, we will evaluate the peformance of
+Before embarking into any fine-tuning experiment, we need to establish a baseline performance for existing models. In this case, we will evaluate the performance of
 
 * LFM2-VL-450M
 * LFM2-VL-1.6B
@@ -392,13 +392,13 @@ The train loss curves for the 3 models stabilize around very different loss valu
 
 At this stage we know that for the same training dataset, the LFM2-VL-3B model is able to fit the data better than the other two models.
 
-Apart from this, the train loss curves do not tell us much about the actual model peformance. Language Models are highly parametric neural networks, that can fit **anything** in the training dataset. This **anything** includes both actual patterns in the data, and noise, that does not generalize to the test set.
+Apart from this, the train loss curves do not tell us much about the actual model performance. Language Models are highly parametric neural networks, that can fit **anything** in the training dataset. This **anything** includes both actual patterns in the data, and noise, that does not generalize to the test set.
 
 So, to get a better understanding of the model performance, we need to evaluate the model on a held-out dataset. This is what the evaluation loss curve tells us.
 
 ![Evaluation loss curves on held-out data for the fine-tuned LFM2-VL models](/images/examples/customize-models/assets/images/eval_loss-dc36b175d7b477b1a872968ee044c8f6.png)
 
-Again LFM2-VL-3B is able to fit the data better than the other two models. When you look at its evaluation loss curve, you can see that it is stricly decreasing, meaning the model is learning epoch by epoch and still has not gotten to the point of overfitting.
+Again LFM2-VL-3B is able to fit the data better than the other two models. When you look at its evaluation loss curve, you can see that it is strictly decreasing, meaning the model is learning epoch by epoch and still has not gotten to the point of overfitting.
 
 The following table shows the evaluation loss at different checkpoints during fine-tuning:
 
