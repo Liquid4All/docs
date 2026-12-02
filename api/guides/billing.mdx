@@ -45,7 +45,7 @@ A failed charge does not pause your requests right away. You have a few days to 
 - We email the organization's admins, and the Billing page shows a notice. Both give the date by which the charge has to be paid.
 - You have **5 days** from that email. Replace the card with **Manage billing** and the failed charge is retried right away. The card on file is also retried automatically over the following days.
 - If the charge is still unpaid after the 5 days, requests are paused until it is paid.
-- If a **second charge fails** while the first is still unpaid, requests are paused at once, without waiting for the 5 days.
+- If a **second charge fails** while the first is still unpaid, requests are paused at once, without waiting for the 5 days. The second charge is simply the next one due: when your unbilled usage reaches the billing threshold again, or the charge at the end of the month.
 
 Requests resume within a few seconds of the charge being paid. See [When requests are paused](#when-requests-are-paused).
 
