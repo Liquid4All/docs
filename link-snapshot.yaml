@@ -159,10 +159,23 @@ active:
   - /leap/edge-sdk/overview
   - /lfm/fine-tuning
   - /lfm/fine-tuning/datasets
+  - /lfm/fine-tuning/frameworks
   - /lfm/fine-tuning/halo
   - /lfm/fine-tuning/leap-finetune
   - /lfm/fine-tuning/liquid-finetune
+  - /lfm/fine-tuning/model-type/audio-new-voice
+  - /lfm/fine-tuning/model-type/audio-voice-commands
+  - /lfm/fine-tuning/model-type/decision-sft
+  - /lfm/fine-tuning/model-type/omni-image-qa
+  - /lfm/fine-tuning/model-type/omni-voice-commands
+  - /lfm/fine-tuning/model-type/vision-rlvr
+  - /lfm/fine-tuning/model-type/vision-sft
   - /lfm/fine-tuning/overview
+  - /lfm/fine-tuning/techniques/antidoom
+  - /lfm/fine-tuning/techniques/cpt
+  - /lfm/fine-tuning/techniques/preference-tuning
+  - /lfm/fine-tuning/techniques/sft
+  - /lfm/fine-tuning/techniques/verifiable-rewards
   - /lfm/fine-tuning/trl
   - /lfm/fine-tuning/unsloth
   - /lfm/frameworks/leap

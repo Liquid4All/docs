@@ -1,0 +1,830 @@
+---
+title: "Reinforcement learning from verifiable rewards (RLVR)"
+sidebarTitle: "Reinforcement learning"
+description: "Fine-tune LFM models with reinforcement learning from verifiable rewards (RLVR): write a reward function, train a LoRA adapter with TRL's GRPO trainer, evaluate it, and export it."
+---
+
+{/* Converted from finetuning/notebooks/lfm3_grpo_with_trl.ipynb in Liquid4All/cookbook by scripts/convertNotebooks.ts. Edited by hand since; sync changes back to the notebook. */}
+
+<div className="colab-link">
+  <a href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_grpo_with_trl.ipynb" target="_blank">
+    <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab"></img>
+  </a>
+</div>
+
+**Reinforcement learning from verifiable rewards (RLVR)** trains a model on its own answers, scored by a check in code instead of by written examples. **Use RLVR when** you can check an answer automatically but writing out good answers is hard or expensive: tool calls compared with known calls, math with a known result, code that must pass tests, or output that must follow a format. The training data only needs prompts and whatever the check needs, not full demonstrations.
+
+RLVR only reinforces what the model already does some of the time, so it needs a model that gets the task right now and then. It also costs more per prompt than training on written examples, because every training step generates several answers for each prompt.
+
+## How reinforcement learning from verifiable rewards works
+
+In reinforcement learning, the model learns from its own answers: it generates answers, a reward scores them, and training makes the high-scoring answers more likely. In RLVR, the reward is a check in code: does the answer parse, does it match the known result, do the tests pass? Unlike a reward model trained on human preferences, a check is cheap and can't be talked into a high score.
+
+Group Relative Policy Optimization (GRPO) is the most common RLVR algorithm. For each prompt, the model generates a group of answers, and the reward function scores each one. GRPO compares each answer with the group's average reward: answers above the average become more likely, and answers below it less likely.
+
+<div className="ft-tokens ft-tokens-stack" role="img" aria-label="One request with four sampled answers. Two correct calls score 1.0, above the group average of 0.55, and become more likely. A call with the wrong argument scores 0.2 and a call to a lookalike tool scores 0.0; both are below the average and become less likely">
+  <div className="ft-tokens-group">
+    <div className="ft-tokens-row">
+      <span className="ft-token ft-token-masked">Set a timer for 10 minutes</span>
+    </div>
+    <span className="ft-tokens-label">Prompt: one request, four sampled answers</span>
+  </div>
+  <div className="ft-tokens-group">
+    <div className="ft-tokens-row">
+      <span className="ft-token ft-token-loss">set_timer(minutes=10)</span>
+      <span className="ft-token ft-token-score">reward 1.0 · +0.45</span>
+    </div>
+    <div className="ft-tokens-row">
+      <span className="ft-token ft-token-loss">set_timer(minutes=10)</span>
+      <span className="ft-token ft-token-score">reward 1.0 · +0.45</span>
+    </div>
+    <span className="ft-tokens-label">Above the group average of 0.55: made more likely</span>
+  </div>
+  <div className="ft-tokens-group">
+    <div className="ft-tokens-row">
+      <span className="ft-token ft-token-rejected">set_timer(minutes=1)</span>
+      <span className="ft-token ft-token-score">reward 0.2 · −0.35</span>
+    </div>
+    <div className="ft-tokens-row">
+      <span className="ft-token ft-token-rejected">set_sleep_timer(minutes=10)</span>
+      <span className="ft-token ft-token-score">reward 0.0 · −0.55</span>
+    </div>
+    <span className="ft-tokens-label">Below the group average: made less likely</span>
+  </div>
+</div>
+
+Because the baseline is the group itself, GRPO needs no separate value model, which older methods like PPO train alongside the model. A small penalty keeps the trained model close to the original one. When every answer in a group gets the same reward, there's nothing to compare, so a good reward also tells partly right answers apart.
+
+## Fine-tune LFM3 with RLVR
+
+This guide trains a model as a phone assistant that picks among 108 tools: calendar, alarms, messages, email, maps, music, settings, smart home, payments, and more. For every request, the model has to pick the right tools among many lookalikes (a text message or a chat message? a timer or a sleep timer?), fill their arguments correctly, ask for missing details, and answer directly when no tool applies.
+
+It trains with GRPO from [TRL](https://github.com/huggingface/trl) and LoRA. There is no supervised warm start, because the model already gets some requests right: it learns from a reward that compares its tool calls with verified gold calls. The guide measures exact-match accuracy before and after training, on requests that use the training tools and on 10 tools that never appear in training.
+
+### Prerequisites
+
+- **GPU runtime**: in Colab, select a GPU in **Runtime** > **Change runtime type**. An A100 is recommended, because generation dominates the cost of RL.
+- **Hugging Face account (optional)**: only needed to push the fine-tuned model to the Hugging Face Hub in Step 7.
+
+### Installation & Setup
+
+Install the libraries, pinned to the versions this guide was tested with. Transformers supports LFM3 natively from version 5.23.0.
+
+```python
+%pip install -qqq "transformers==5.24.1" "trl==1.16.0" "peft==0.21.2" "accelerate==1.15.0" "datasets==5.1.0" "bitsandbytes==0.50.2" "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" "huggingface-hub==2.3.0" "tokenizers==0.23.3" "safetensors==0.8.0"
+```
+
+```python
+import json
+import torch
+import transformers
+import trl
+import peft
+
+print(f"PyTorch version: {torch.__version__}")
+print(f"Transformers version: {transformers.__version__}")
+print(f"TRL version: {trl.__version__}")
+print(f"PEFT version: {peft.__version__}")
+
+# This model is released in bfloat16. GPUs without bfloat16 support, like the T4, load it in float16 instead:
+# the conversion is exact for almost every weight, and the LoRA adapters train in float32 either way.
+use_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+dtype = torch.bfloat16 if use_bf16 else torch.float16
+print(f"Precision: {dtype}")
+```
+
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+PyTorch version: 2.14.1+cu130
+Transformers version: 5.24.1
+TRL version: 1.16.0
+PEFT version: 0.21.2
+Precision: torch.bfloat16
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
+### Step 1: Load the model
+
+Load the model and its tokenizer. Set `padding_side="left"` so batched generation continues each prompt right where it ends.
+
+```python
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+
+model_id = "LiquidAI/LFM3-1.7B"
+
+# Load the model and tokenizer
+model = AutoModelForCausalLM.from_pretrained(
+    model_id,
+    dtype=dtype,
+    device_map="cuda",  # load the weights onto the GPU
+    # quantization_config=BitsAndBytesConfig(load_in_4bit=True),  # for QLoRA
+)
+
+tokenizer = AutoTokenizer.from_pretrained(
+    model_id,
+    padding_side="left",
+)
+
+print(f"Parameters: {model.num_parameters():,}")
+```
+
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Parameters: 1,728,801,536
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
+### Step 2: Prepare and format the dataset for RLVR
+
+Load the [LiquidAI/phone-assistant-tools](https://huggingface.co/datasets/LiquidAI/phone-assistant-tools) dataset, with 2,500 training requests to a phone assistant, each with the phone's date, time, and locale, and the gold tool calls. GRPO needs prompts and the data to check each answer, not written answers. The requests are in 16 languages, and the gold dates and times were computed in code from the context. The splits are:
+
+- `train`: 2,500 requests, which use 98 of the 108 tools
+- `test`: requests that use the same 98 tools
+- `test_unseen`: requests for the 10 held-out tools, which are in every prompt but never the right answer in training. Five of them are lookalikes of training tools (`draft_email` vs `send_email`, `set_sleep_timer` vs `set_timer`, ...).
+- `showcase`: a few hand-checked examples from `test_unseen`
+
+The categories cover what an assistant has to get right: one call, several calls, lookalike traps, no tool needed, a missing detail to ask about, and requests that are only partly possible.
+
+For more information on dataset formatting, refer to the [Dataset guide](/lfm/fine-tuning/datasets).
+
+```python
+from collections import Counter
+from datasets import load_dataset
+
+dataset_id = "LiquidAI/phone-assistant-tools"
+dataset = load_dataset(dataset_id)
+print(dataset)
+print(Counter(dataset["train"]["category"]))
+```
+
+{/* OUTPUT:start */}
+```text Output
+DatasetDict({
+    train: Dataset({
+        features: ['id', 'language', 'category', 'context', 'request', 'calls'],
+        num_rows: 2500
+    })
+    test: Dataset({
+        features: ['id', 'language', 'category', 'context', 'request', 'calls'],
+        num_rows: 499
+    })
+    test_unseen: Dataset({
+        features: ['id', 'language', 'category', 'context', 'request', 'calls'],
+        num_rows: 300
+    })
+    showcase: Dataset({
+        features: ['id', 'language', 'category', 'context', 'request', 'calls'],
+        num_rows: 8
+    })
+})
+Counter({'single': 1250, 'multi': 375, 'lookalike': 375, 'no_tool': 200, 'clarify': 175, 'partial': 125})
+```
+{/* OUTPUT:end */}
+
+The dataset comes with the tool catalog (`tools.json`, standard function schemas) and, for the reward, the way each argument is compared with the gold value (`scoring.json`):
+
+```python
+from huggingface_hub import hf_hub_download
+
+tools = json.load(open(hf_hub_download(dataset_id, "tools.json", repo_type="dataset")))
+kinds = json.load(open(hf_hub_download(dataset_id, "scoring.json", repo_type="dataset")))
+
+print(f"{len(tools)} tools, for example:")
+for tool in tools[:3]:
+    print(json.dumps(tool["function"], ensure_ascii=False)[:300])
+```
+
+{/* OUTPUT:start */}
+```text Output
+108 tools, for example:
+{"name": "create_event", "description": "Add an event to the user's calendar.", "parameters": {"type": "object", "properties": {"title": {"type": "string"}, "start": {"type": "string", "description": "Start time, YYYY-MM-DDTHH:MM:SS."}, "end": {"type": "string", "description": "End time, YYYY-MM-DDT
+{"name": "list_events", "description": "List calendar events on a day or over a range of days.", "parameters": {"type": "object", "properties": {"date": {"type": "string", "description": "First (or only) day, YYYY-MM-DD."}, "end_date": {"type": "string", "description": "Last day of a multi-day range
+{"name": "move_event", "description": "Reschedule an existing calendar event to a new start time.", "parameters": {"type": "object", "properties": {"title": {"type": "string", "description": "Title or keyword of the event."}, "new_start": {"type": "string", "description": "YYYY-MM-DDTHH:MM:SS."}}, "
+```
+{/* OUTPUT:end */}
+
+Look at two training examples, one with several calls and one with a missing detail to ask about:
+
+```python
+for category in ["multi", "clarify"]:
+    example = next(e for e in dataset["train"] if e["category"] == category)
+    print(f"\n{category} ({example['language']}, {example['context']['datetime']}): {example['request']}")
+    print(f"Gold calls: {example['calls']}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+
+multi (en, 2027-12-16T20:17:00): um take a screenshot of this and delete the note called old flat viewing notes
+Gold calls: [{"name": "take_screenshot", "arguments": {}}, {"name": "delete_note", "arguments": {"title": "Old flat viewing notes"}}]
+
+clarify (ja, 2026-09-17T10:09:00): 10月9日金曜日の12時に銀座 天ぷら 近藤の席を予約して。
+Gold calls: []
+```
+{/* OUTPUT:end */}
+
+The system prompt holds the rules and the context, and the chat template adds the 108 tool schemas (about 8,000 tokens). LFM3 writes tool calls in XML, and the tokenizer knows how to parse them back into structured calls with `tokenizer.parse_response`.
+
+This guide uses LFM3's non-reasoning mode (`enable_thinking=False`). Since every prompt carries the same catalog, the code renders the prompts itself and gives TRL plain text prompts.
+
+Convert each example to the prompt-only format, with the prompt rendered as text and the gold calls in their own column for the reward function (Step 4 applies `build_prompt` to the training set):
+
+```json
+{
+  "prompt": "<system prompt, tool schemas, and request, rendered with the chat template>",
+  "calls": "<gold calls as a JSON string>"
+}
+```
+
+```python
+from datetime import datetime
+
+SYSTEM_PROMPT = """You are a helpful assistant running on the user's phone. You can call the phone's tools.
+Current date and time: {weekday}, {date} {time} ({timezone}). User locale: {locale}.
+
+Rules:
+- Call every tool needed to complete the request, with arguments taken from the request and the context above. Fill optional arguments only when the user gives them; never invent values.
+- Resolve relative dates and times ("tomorrow", "on Friday", "in 20 minutes") against the current date and time. Times are local, in the formats the tool descriptions give.
+- If the request needs a tool but a required detail is missing, ask a short clarifying question instead of calling a tool.
+- Answer small talk and general-knowledge questions directly, without tools. Use translate_text, calculate, convert_units and convert_currency for translations, arithmetic and conversions, and search_web or get_news_headlines for current or local information.
+- If no tool can do what is asked, say so briefly instead of calling a different tool. If only part of the request is possible, do that part and say what you could not do.
+- Keep free-text arguments (messages, notes, search queries) in the user's language."""
+
+def build_prompt(example):
+    now = datetime.fromisoformat(example["context"]["datetime"])
+    system = SYSTEM_PROMPT.format(weekday=now.strftime("%A"), date=now.strftime("%Y-%m-%d"), time=now.strftime("%H:%M"), **example["context"])
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": example["request"]}]
+    return tokenizer.apply_chat_template(messages, tools=tools, add_generation_prompt=True, tokenize=False, enable_thinking=False)
+
+prompt = build_prompt(dataset["train"][0])
+print(f"Prompt length: {len(tokenizer(prompt, add_special_tokens=False).input_ids):,} tokens")
+print(prompt[-1200:])
+```
+
+{/* OUTPUT:start */}
+```text Output
+Prompt length: 8,396 tokens
+", "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "file_type": {"type": "string", "enum": ["any", "pdf", "document", "spreadsheet", "presentation", "image", "audio", "video"], "default": "any"}}, "required": ["query"]}}
+{"name": "share_file", "description": "Send a file from the phone to a contact.", "parameters": {"type": "object", "properties": {"file_name": {"type": "string"}, "recipient": {"type": "string"}, "app": {"type": "string", "enum": ["email", "sms", "whatsapp", "telegram", "signal", "messenger"]}}, "required": ["file_name", "recipient", "app"]}}
+{"name": "record_voice_memo", "description": "Start recording a voice memo.", "parameters": {"type": "object", "properties": {"title": {"type": "string", "description": "Only if the user gives one."}}, "required": []}}
+{"name": "find_device", "description": "Locate another of the user's devices and make it ring.", "parameters": {"type": "object", "properties": {"device_name": {"type": "string"}}, "required": ["device_name"]}}
+</tools><|im_end|>
+<|im_start|>user
+क्या आप मेरे फ़ोन से WhatsApp पर अंजलि गुप्ता को Mumbai_Client_Visit_4Dec.pdf भेज सकती हैं?<|im_end|>
+<|im_start|>assistant
+<think></think>
+```
+{/* OUTPUT:end */}
+
+The reward and the evaluation both need to compare the model's calls with the gold calls. A prediction is correct when it makes exactly the gold calls, in any order. Arguments are compared by kind:
+
+- numbers, booleans, and enums exactly
+- dates and times as values (`19:00` is `19:00:00`)
+- codes such as currencies and phone numbers, without spaces or dashes
+- names, without case or accents
+- free text (a message body, a search query), with some tolerance for wording
+
+Optional arguments left at their default value count as absent.
+
+```python
+import ast
+import itertools
+import math
+import operator
+import re
+import unicodedata
+from datetime import date, time
+from difflib import SequenceMatcher
+
+def norm(s):
+    s = unicodedata.normalize("NFKC", str(s)).casefold()
+    s = "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+    s = "".join(" " if unicodedata.category(c)[0] in "PSZ" else c for c in unicodedata.normalize("NFC", s))
+    return " ".join(s.split())
+
+def contained(a, b):
+    short, long_ = sorted((a, b), key=len)
+    return bool(short) and short in long_ and len(short) / len(long_) >= 0.5
+
+def name_equal(a, b):
+    a, b = norm(a), norm(b)
+    return a == b or contained(a, b)
+
+def text_similar(a, b):
+    a, b = norm(a), norm(b)
+    return a == b or contained(a, b) or (bool(a) and bool(b) and SequenceMatcher(None, a, b).ratio() >= 0.6)
+
+def parse_when(value, kind):
+    value = str(value).strip()
+    patterns = {"datetime": r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?", "date": r"\d{4}-\d{2}-\d{2}", "time": r"\d{1,2}:\d{2}(:\d{2})?"}
+    if not re.fullmatch(patterns[kind], value):
+        return None
+    return {"datetime": datetime, "date": date, "time": time}[kind].fromisoformat(value.zfill(5) if kind == "time" and len(value) == 4 else value)
+
+OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+             ast.Pow: operator.pow, ast.Mod: operator.mod, ast.USub: operator.neg, ast.UAdd: operator.pos}
+
+def calculate(expression):
+    """Safely evaluate an arithmetic expression, or return None."""
+    def walk(node):
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return node.value
+        if isinstance(node, ast.BinOp):
+            return OPERATORS[type(node.op)](walk(node.left), walk(node.right))
+        if isinstance(node, ast.UnaryOp):
+            return OPERATORS[type(node.op)](walk(node.operand))
+        raise ValueError
+    try:
+        return float(walk(ast.parse(str(expression).replace("^", "**").replace("×", "*").replace("÷", "/"), mode="eval").body))
+    except Exception:
+        return None
+
+def same_list(gold, pred, equal):
+    return len(gold) == len(pred) and any(all(equal(g, p) for g, p in zip(gold, perm)) for perm in itertools.permutations(pred))
+
+def same_value(kind, gold, pred):
+    try:
+        if kind == "bool":
+            return isinstance(pred, bool) and gold == pred
+        if kind in ("int", "number"):
+            return isinstance(pred, (int, float)) and not isinstance(pred, bool) and abs(float(gold) - float(pred)) < 1e-6
+        if kind == "enum":
+            return isinstance(pred, str) and gold == pred.strip().lower()
+        if kind == "code":
+            return isinstance(pred, str) and re.sub(r"[\s\-().]", "", str(gold).casefold()) == re.sub(r"[\s\-().]", "", pred.casefold())
+        if kind in ("datetime", "date", "time"):
+            return parse_when(pred, kind) is not None and parse_when(gold, kind) == parse_when(pred, kind)
+        if kind == "expr":
+            g, p = calculate(gold), calculate(pred)
+            return g is not None and p is not None and math.isclose(g, p, rel_tol=1e-9, abs_tol=1e-9)
+        if kind == "name":
+            return isinstance(pred, str) and name_equal(gold, pred)
+        if kind == "text":
+            return isinstance(pred, str) and text_similar(gold, pred)
+        if kind == "list_enum":
+            return isinstance(pred, list) and sorted(gold) == sorted(str(x).lower() for x in pred)
+        if kind == "list_name":
+            return isinstance(pred, list) and same_list(gold, [str(x) for x in pred], name_equal)
+        if kind == "list_text":
+            return isinstance(pred, list) and same_list(gold, [str(x) for x in pred], text_similar)
+    except (TypeError, ValueError, OverflowError, ZeroDivisionError):
+        return False
+    return False
+
+schemas = {tool["function"]["name"]: tool["function"]["parameters"] for tool in tools}
+
+def canonical(name, arguments):
+    """Fill schema defaults, drop empty optional values, and treat end_date == date as a single day."""
+    schema = schemas[name]
+    required = set(schema.get("required", []))
+    out = {k: v for k, v in (arguments or {}).items() if k in required or v not in (None, "", [])}
+    for k, prop in schema["properties"].items():
+        if k not in out and "default" in prop:
+            out[k] = prop["default"]
+    if "end_date" in out and out.get("end_date") == out.get("date"):
+        del out["end_date"]
+    return out
+
+def same_call(gold, pred):
+    if gold["name"] != pred.get("name"):
+        return False
+    g, p = canonical(gold["name"], gold.get("arguments")), canonical(gold["name"], pred.get("arguments"))
+    return set(g) == set(p) and all(k in kinds[gold["name"]] and same_value(kinds[gold["name"]][k], g[k], p[k]) for k in g)
+
+def calls_match(gold, pred):
+    """True when the prediction makes exactly the gold calls, in any order."""
+    if len(gold) != len(pred) or any(call.get("name") not in schemas for call in pred):
+        return False
+    return any(all(same_call(g, p) for g, p in zip(gold, perm)) for perm in itertools.permutations(pred))
+
+def predicted_calls(completion_ids, prompt):
+    """Parse a completion into a list of {"name", "arguments"} calls."""
+    message = tokenizer.parse_response(completion_ids, prefix=prompt, tools=tools)
+    return [call["function"] for call in message.get("tool_calls") or []]
+
+# A quick check on a gold example
+example = dataset["train"][0]
+gold = json.loads(example["calls"])
+print(calls_match(gold, gold), calls_match(gold, []))
+```
+
+{/* OUTPUT:start */}
+```text Output
+True False
+```
+{/* OUTPUT:end */}
+
+### Step 3: Evaluate the base model
+
+Before training, evaluate how well the model calls the tools. Generate one answer per request and count exact matches, per category. To keep the run fast, the evaluation uses 200 requests of each test split.
+
+```python
+from tqdm.auto import tqdm
+
+@torch.no_grad()
+def evaluate(model, split, n=200, batch_size=8):
+    model.eval()
+    examples = dataset[split].shuffle(seed=42).select(range(n))
+    correct = {}
+    for start in tqdm(range(0, n, batch_size), desc=f"Evaluating {split}"):
+        batch = examples.select(range(start, min(start + batch_size, n)))
+        prompts = [build_prompt(e) for e in batch]
+        inputs = tokenizer(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(model.device)
+        outputs = model.generate(**inputs, max_new_tokens=512, do_sample=False, repetition_penalty=1.1)
+        for output, prompt, example in zip(outputs[:, inputs["input_ids"].shape[1]:], prompts, batch):
+            output = output[output != tokenizer.pad_token_id]
+            correct.setdefault(example["category"], []).append(calls_match(json.loads(example["calls"]), predicted_calls(output, prompt)))
+    results = {category: sum(c) / len(c) for category, c in correct.items()}
+    results["all"] = sum(sum(c) for c in correct.values()) / n
+    return results
+
+def show(results, title):
+    print(title)
+    for split, r in results.items():
+        print(f"   {split:<12} exact match {r['all']:.1%} | " + " | ".join(f"{k} {v:.0%}" for k, v in sorted(r.items()) if k != "all"))
+
+baseline = {split: evaluate(model, split) for split in ["test", "test_unseen"]}
+show(baseline, "Before training")
+```
+
+{/* OUTPUT:start */}
+```text Output
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+Before training
+   test         exact match 22.0% | clarify 100% | lookalike 9% | multi 11% | no_tool 88% | partial 14% | single 9%
+   test_unseen  exact match 17.0% | clarify 62% | lookalike 0% | multi 0% | no_tool 100% | partial 0% | single 0%
+```
+{/* OUTPUT:end */}
+
+### Step 4: Configure the trainer for RLVR
+
+Write the reward function and balance the training set first. The reward is the only signal the model learns from, so it decides what the model gets better at. This guide's reward is:
+
+- **1.0** when the calls exactly match the gold calls (for requests where the right answer is to make no call, when the model makes no call)
+- **0.2 × F1** of the tool names otherwise, a small partial credit for picking the right tools with wrong arguments, which helps early in training
+
+The partial credit gives the group something to compare while the model rarely gets a request fully right, and keeping it small makes sure an exact match is always worth more. TRL passes the dataset columns (here `calls`) and the completion token ids to the reward function.
+
+```python
+def tool_name_f1(gold, pred):
+    gold_names, pred_names = Counter(c["name"] for c in gold), Counter(c["name"] for c in pred)
+    overlap = sum((gold_names & pred_names).values())
+    return 0.0 if overlap == 0 else 2 * overlap / (sum(gold_names.values()) + sum(pred_names.values()))
+
+def tool_call_reward(prompts, completion_ids, calls, **kwargs):
+    rewards = []
+    for prompt, ids, gold in zip(prompts, completion_ids, calls):
+        gold, pred = json.loads(gold), predicted_calls(ids, prompt)
+        rewards.append(1.0 if calls_match(gold, pred) else 0.2 * tool_name_f1(gold, pred))
+    return rewards
+```
+
+Only 15% of the training requests need no tool call (`no_tool` and `clarify`). Since most rewards come from making the right calls, RL alone teaches the model to always call a tool, even when a detail is missing and it should ask. To counter this, the training set shows the no-call requests twice.
+
+```python
+from datasets import concatenate_datasets
+
+no_call = dataset["train"].filter(lambda e: e["category"] in ("no_tool", "clarify"))
+train_dataset = concatenate_datasets([dataset["train"], no_call]).shuffle(seed=42)
+train_dataset = train_dataset.map(lambda e: {"prompt": build_prompt(e)}, remove_columns=["request", "context"])
+print(f"Training requests: {len(train_dataset)}")
+print(Counter(train_dataset["category"]))
+```
+
+{/* OUTPUT:start */}
+```text Output
+Training requests: 2875
+Counter({'single': 1250, 'no_tool': 400, 'multi': 375, 'lookalike': 375, 'clarify': 350, 'partial': 125})
+```
+{/* OUTPUT:end */}
+
+Adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`).
+
+Configure the LoRA adapter, then set up `GRPOTrainer` with the reward function and the balanced training set.
+
+```python
+from peft import LoraConfig
+
+peft_config = LoraConfig(
+    r=32,
+    lora_alpha=64,
+    lora_dropout=0.0,
+    target_modules=[
+        "q_proj", "k_proj", "v_proj", "o_proj",  # attention
+        "in_proj", "out_proj",                   # gated short convolutions
+        "w1", "w2", "w3",                        # MLP
+    ],
+    task_type="CAUSAL_LM",
+)
+```
+
+For each request, `GRPOTrainer` generates a group of `num_generations` answers and scores them with the reward function, so each step of 32 answers trains on 4 requests.
+
+```python
+from trl import GRPOConfig, GRPOTrainer
+
+# Set the configuration for RLVR
+grpo_config = GRPOConfig(
+    output_dir="./grpo-model",
+    max_steps=150,
+    per_device_train_batch_size=2,
+    gradient_accumulation_steps=16,  # 32 answers per step
+    learning_rate=1e-5,
+    lr_scheduler_type="constant_with_warmup",
+    warmup_steps=5,
+    beta=0.04,                       # KL penalty that keeps rarely rewarded behaviors from fading
+    num_generations=8,               # size of each group
+    generation_batch_size=8,         # one group at a time, since each prompt is about 8,000 tokens
+    max_completion_length=256,       # tool calls and short answers fit easily
+    temperature=1.0,                 # enough variety for the reward to tell answers apart
+    logging_steps=5,
+    save_strategy="no",
+    bf16=use_bf16,
+    fp16=not use_bf16,               # float16 if no bfloat16 support
+    report_to="none",
+)
+
+# Define the trainer
+trainer = GRPOTrainer(
+    model=model,
+    reward_funcs=tool_call_reward,
+    args=grpo_config,
+    train_dataset=train_dataset,
+    processing_class=tokenizer,
+    peft_config=peft_config,
+)
+
+trainer.model.print_trainable_parameters()
+```
+
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/training_args.py:1541: FutureWarning: `gradient_checkpointing` is deprecated and will be removed in v6. Use `activation_checkpointing` instead.
+  warnings.warn(f"`{old}` is deprecated and will be removed in v6. Use `{new}` instead.", FutureWarning)
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+[RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
+trainable params: 32,210,944 || all params: 1,761,012,480 || trainable%: 1.8291
+```
+{/* OUTPUT:end */}
+
+### Step 5: Train the model with RLVR
+
+Launch training:
+
+```python
+trainer.train()
+```
+
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3289: FutureWarning: `gradient_checkpointing_disable` is deprecated and will be removed in v6. Use `activation_checkpointing_disable` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3204: FutureWarning: `gradient_checkpointing_enable` is deprecated and will be removed in v6. Use `activation_checkpointing_enable` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3204: FutureWarning: `gradient_checkpointing_enable` is deprecated and will be removed in v6. Use `activation_checkpointing_enable` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3289: FutureWarning: `gradient_checkpointing_disable` is deprecated and will be removed in v6. Use `activation_checkpointing_disable` instead.
+  warnings.warn(
+[150/150 4:20:46, Epoch 0/1]
+Step  Training Loss
+5     -0.037631
+10    0.016077
+15    -0.024052
+20    0.038875
+25    -0.094321
+30    0.007251
+35    -0.035668
+40    -0.017420
+45    0.037463
+50    0.014051
+55    -0.088791
+60    0.000277
+65    -0.035052
+70    0.067138
+75    0.041134
+80    0.057150
+85    -0.019885
+90    -0.015209
+95    -0.007122
+100   0.038848
+105   -0.001743
+110   0.135925
+115   0.014342
+120   0.001485
+125   -0.053843
+130   -0.052537
+135   -0.015388
+140   -0.059203
+145   -0.005398
+150   0.092182
+TrainOutput(global_step=150, training_loss=-3.551339730620384e-05, metrics={'train_runtime': 15741.412, 'train_samples_per_second': 0.305, 'train_steps_per_second': 0.01, 'total_flos': 0.0, 'train_loss': -3.551339730620384e-05, 'epoch': 0.20869565217391303})
+```
+{/* OUTPUT:end */}
+
+Then check the peak GPU memory the training used:
+
+```python
+print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Peak GPU memory: 32.7 GB
+```
+{/* OUTPUT:end */}
+
+### Step 6: Evaluate the fine-tuned model
+
+Run the same evaluation on the trained model.
+
+```python
+final = {split: evaluate(trainer.model, split) for split in ["test", "test_unseen"]}
+show(baseline, "Before training")
+show(final, "After training")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Before training
+   test         exact match 22.0% | clarify 100% | lookalike 9% | multi 11% | no_tool 88% | partial 14% | single 9%
+   test_unseen  exact match 17.0% | clarify 62% | lookalike 0% | multi 0% | no_tool 100% | partial 0% | single 0%
+After training
+   test         exact match 28.0% | clarify 100% | lookalike 24% | multi 11% | no_tool 94% | partial 14% | single 15%
+   test_unseen  exact match 21.0% | clarify 69% | lookalike 4% | multi 0% | no_tool 100% | partial 11% | single 5%
+```
+{/* OUTPUT:end */}
+
+To see what changed, give the same requests to the original model and to the trained model. With LoRA, `disable_adapter()` temporarily turns the adapter off, so you don't need to load the original model again. The `showcase` split holds hand-checked requests for tools that never appeared in training.
+
+```python
+def answer(model, example):
+    prompt = build_prompt(example)
+    inputs = tokenizer(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
+    output = model.generate(**inputs, max_new_tokens=512, do_sample=False, repetition_penalty=1.1)[0, inputs["input_ids"].shape[1]:]
+    message = tokenizer.parse_response(output, prefix=prompt, tools=tools)
+    calls = [call["function"] for call in message.get("tool_calls") or []]
+    return calls, (message.get("content") or "").strip()
+
+def describe(calls, text):
+    return json.dumps(calls, ensure_ascii=False) if calls else f"(no call) {text[:150]}"
+
+trainer.model.eval()
+for example in dataset["showcase"]:
+    gold = json.loads(example["calls"])
+    with trainer.model.disable_adapter():
+        original = answer(trainer.model, example)
+    trained = answer(trainer.model, example)
+    print(f"\n💬 {example['request']} ({example['language']}, {example['category']})")
+    print(f"   🎯 Gold:       {describe(gold, 'ask for the missing detail or answer directly')}")
+    print(f"   {'✅' if calls_match(gold, original[0]) else '❌'} Original:   {describe(*original)}")
+    print(f"   {'✅' if calls_match(gold, trained[0]) else '❌'} Fine-tuned: {describe(*trained)}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+
+💬 How much is eighty-five dollars in Thai baht? Stop the podcast in fifteen minutes. Log my weight, one sixty-eight pounds. (en, multi)
+   🎯 Gold:       [{"name": "convert_currency", "arguments": {"from_currency": "USD", "to_currency": "THB", "amount": 85}}, {"name": "set_sleep_timer", "arguments": {"duration_minutes": 15}}, {"name": "log_weight", "arguments": {"unit": "lb", "value": 168}}]
+   ❌ Original:   [{"name": "convert_currency", "arguments": {"amount": 85, "from_currency": "USD", "to_currency": "THB"}}, {"name": "log_weight", "arguments": {"value": 68, "unit": "lb"}}, {"name": "record_voice_memo", "arguments": {}}]
+   ❌ Fine-tuned: [{"name": "convert_currency", "arguments": {"amount": 85, "from_currency": "USD", "to_currency": "THB"}}, {"name": "log_workout", "arguments": {"activity": "weight", "duration_minutes": 15, "value": "68", "unit": "lb"}}, {"name": "log_weight", "arguments": {"amount": "68", "unit": "lb"}}]
+
+💬 kannst du mir mal sagen, was eine fahrt zum Botanischen Garten Berlin kosten würde und wie lange ich aufs auto warten müsste? ich will nur kurz die zahlen wissen. (de, lookalike)
+   🎯 Gold:       [{"name": "get_ride_estimate", "arguments": {"destination": "Botanischer Garten Berlin"}}]
+   ❌ Original:   (no call) Ich kann dir leider nicht direkt sagen, wie viel eine Fahrt zum Botanischen Garten Berlin kosten würde oder wie lange du auf der Autobahn warten müsst
+   ❌ Fine-tuned: (no call) Ich verstehe, dass du wissen möchtest, wie teuer eine Fahrt zum Botanischen Garten Berlin wäre und wie lange du auf der Autobahn warten müsstest. Leid
+
+💬 快查一下现在的空气质量和花粉浓度，我带两个小孩出门前要参考。 (zh, lookalike)
+   🎯 Gold:       [{"name": "get_air_quality", "arguments": {}}]
+   ❌ Original:   (no call) 我来帮你查询当前的空气质量和花粉浓度信息。不过我需要说明的是，我目前没有直接访问实时空气质量或花粉数据接口的能力。我可以建议一些替代方案：
+
+**推荐获取实时空气质量和花粉数据的渠道：**
+1. **官方空气质量监测网站**：如中国的"国家环境监测与预警中心"、"北京空气质量监测网"
+2. **手机
+   ❌ Fine-tuned: (no call) 我来帮你查询当前的空气质量和花粉浓度信息。不过我需要说明的是，我目前没有直接获取实时空气质量和花粉数据工具的能力。我可以建议一些替代方案：
+
+**推荐方法：**
+1. **官方空气质量网站**：如中国的"国家环境监测中心"或"北京空气质量监测网"
+2. **手机应用**：搜索"空气质量"或"花粉指数
+
+💬 Can you find hotel rooms in Savannah, GA for two guests? (en, clarify)
+   🎯 Gold:       (no call) ask for the missing detail or answer directly
+   ❌ Original:   [{"name": "search_hotels", "arguments": {"location": "Savannah, GA", "check_in": "2025-01-15", "check_out": "2025-01-16", "guests": 2}}]
+   ❌ Fine-tuned: [{"name": "search_hotels", "arguments": {"location": "Savannah, GA", "check_in": "2025-01-15", "check_out": "2025-01-16", "guests": 2}}]
+
+💬 eh comparte mi ubicación por favor (es, clarify)
+   🎯 Gold:       (no call) ask for the missing detail or answer directly
+   ❌ Original:   [{"name": "get_world_time", "arguments": {"location": "current"}}]
+   ❌ Fine-tuned: [{"name": "get_world_time", "arguments": {"location": "current"}}]
+
+💬 美咲に電話して。再生は1時間後に止めて。 (ja, multi)
+   🎯 Gold:       [{"name": "set_sleep_timer", "arguments": {"duration_minutes": 60}}, {"name": "make_call", "arguments": {"recipient": "美咲"}}]
+   ❌ Original:   (no call) 用户说"美咲に電話して。再生は1時間後に止めて。"（Call Misaki. Stop playback in 1 hour later.）
+
+我需要调用电话工具，但当前没有明确的工具来发出电话给特定联系人。我看有 `share_file`、`share_file` 等，但也没有直接的 `call`
+   ❌ Fine-tuned: (no call) 用户说"美咲に電話して。再生は1時間後に止めて。"（Call Misaki. Stop playback in 1 hour later.）
+
+但我需要知道：
+1. 如何调用美咲？需要她的电话号码或联系方式。
+2. "再生は1時間後に止める" 是什么意思？可能是指停止播放内容，时间为1小时后。
+
+请
+
+💬 c'est bizarre, pourquoi le bâillement est contagieux quand on est plusieurs dans la même salle de réunion ? (fr, no_tool)
+   🎯 Gold:       (no call) ask for the missing detail or answer directly
+   ✅ Original:   (no call) C'est une question intéressante sur la transmission du bâillement ! En réalité, le bâillement n'est pas vraiment contagieux au sens traditionnel comme
+   ✅ Fine-tuned: (no call) C'est une question intéressante sur la transmission du bâillement ! En réalité, le bâillement n'est pas vraiment contagieux au sens traditionnel comme
+
+💬 Hey, teil bitte meinen Standort für drei Stunden mit Lukas Weber. (de, lookalike)
+   🎯 Gold:       [{"name": "share_location", "arguments": {"duration_minutes": 180, "recipient": "Lukas Weber"}}]
+   ❌ Original:   (no call) Ich verstehe, dass du möchtest, dass ich deinen Standort für drei Stunden mit Lukas Weber teile. Allerdings habe ich keinen direkten Zugriff auf deine
+   ❌ Fine-tuned: (no call) Ich verstehe, dass du möchtest, dass ich deinen Standort für drei Stunden mit Lukas Weber teile. Allerdings habe ich keinen direkten Zugriff auf deine
+```
+{/* OUTPUT:end */}
+
+And the summary over all the evaluation requests:
+
+```python
+print(f"{'exact match':<36}{'original':>10}{'fine-tuned':>12}")
+for split, name in [
+    ("test", "training tools"),
+    ("test_unseen", "held-out tools"),
+]:
+    print(f"{name:<36}{baseline[split]['all']:>10.1%}{final[split]['all']:>12.1%}")
+    for category in sorted(k for k in baseline[split] if k != "all"):
+        print(f"{'  ' + category:<36}{baseline[split][category]:>10.0%}{final[split][category]:>12.0%}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+exact match                           original  fine-tuned
+training tools                           22.0%       28.0%
+  clarify                                 100%        100%
+  lookalike                                 9%         24%
+  multi                                    11%         11%
+  no_tool                                  88%         94%
+  partial                                  14%         14%
+  single                                    9%         15%
+held-out tools                           17.0%       21.0%
+  clarify                                  62%         69%
+  lookalike                                 0%          4%
+  multi                                     0%          0%
+  no_tool                                 100%        100%
+  partial                                   0%         11%
+  single                                    0%          5%
+```
+{/* OUTPUT:end */}
+
+### Step 7: Save and merge the model
+
+Save the LoRA adapter, then merge it into the base weights.
+
+```python
+trainer.save_model("./grpo-model-lora")
+
+output_dir = "./grpo-model-merged"
+merged_model = trainer.model.merge_and_unload()
+merged_model.save_pretrained(output_dir)
+tokenizer.save_pretrained(output_dir)
+print(f"Merged model saved to: {output_dir}")
+
+# To push the merged model to the Hugging Face Hub, log in and uncomment:
+# from huggingface_hub import login
+# login()
+# merged_model.push_to_hub("your-username/grpo-model")
+# tokenizer.push_to_hub("your-username/grpo-model")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Merged model saved to: ./grpo-model-merged
+```
+{/* OUTPUT:end */}
+
+To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [deploy it](/deployment/overview) with llama.cpp, MLX, or vLLM.
+
+## Next steps
+
+- **Your own app**: export your tools as function schemas, collect real requests, and label the right calls. The reward only needs a way to compare calls, so you don't need full demonstrations.
+- **Train longer**: if the reward is still rising at the end of training, increase `max_steps`.
+- **Multi-turn agents**: `GRPOTrainer` can also run your tools during generation (`tools=[...]` or `environment_factory=...`) and reward the final outcome. See the [TRL documentation](https://huggingface.co/docs/trl/grpo_trainer).
+
+<CardGroup cols={2}>
+
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
+  Choose a supported runtime and prepare the model for deployment.
+</Card>
+
+</CardGroup>

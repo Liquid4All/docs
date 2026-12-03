@@ -1,0 +1,571 @@
+---
+title: "Reinforcement learning from verifiable rewards (RLVR) for vision models"
+sidebarTitle: "Vision: Reinforcement learning"
+description: "Fine-tune LFM vision language models (VLMs) on images with reinforcement learning from verifiable rewards (RLVR): write reward functions for image answers, train a LoRA adapter with TRL's GRPO trainer, evaluate it, and export it."
+---
+
+{/* Converted from finetuning/notebooks/lfm3_vl_grpo_with_trl.ipynb in Liquid4All/cookbook by scripts/convertNotebooks.ts. Edited by hand since; sync changes back to the notebook. */}
+
+<div className="colab-link">
+  <a href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_vl_grpo_with_trl.ipynb" target="_blank">
+    <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab"></img>
+  </a>
+</div>
+
+**Reinforcement learning from verifiable rewards (RLVR)** trains a vision model on its own answers to pictures: the model writes several answers to each picture, a check in code scores them, and training makes the better answers more likely. It needs no example answers to imitate, only a way to score an answer. **Use RLVR when** you can check an answer to a picture automatically, such as a transcription you can compare with a reference, but writing out good answers and their reasoning is hard.
+
+For how RLVR and its most common algorithm, GRPO, work, see [Reinforcement learning (RLVR)](/lfm/fine-tuning/techniques/verifiable-rewards).
+
+Compared with RLVR on a text model, each prompt holds an image, a processor turns it into vision tokens, and the rewards check what the model read from the image. The training usually leaves the vision encoder frozen and adapts only the language model.
+
+## Fine-tune LFM3-VL with RLVR
+
+This guide trains a vision model to turn pictures of math formulas into LaTeX, in a single `$$ ... $$` block. It trains with Group Relative Policy Optimization (GRPO) from [TRL](https://github.com/huggingface/trl) and LoRA, with two rewards: one for the format of the answer, and one for how close the LaTeX is to the reference. The model keeps thinking on: it reasons before it answers, and the training also keeps its reasoning short. The guide measures the format rate, exact match, similarity, and output length before and after training, on formulas the model never saw.
+
+LaTeX is a good fit for RLVR: code can check the format of an answer and compare it with the reference, and there are many ways to reason toward the right one.
+
+### Prerequisites
+
+- **GPU runtime**: in Colab, select a GPU in **Runtime** > **Change runtime type**. An A100 is recommended.
+- **Hugging Face account (optional)**: only needed to push the fine-tuned model to the Hugging Face Hub in Step 7.
+
+### Installation & Setup
+
+Install the libraries, pinned to the versions this guide was tested with. Transformers supports LFM3 natively from version 5.23.0.
+
+```python
+%pip install -qqq "transformers==5.24.1" "trl==1.16.0" "peft==0.21.2" "accelerate==1.15.0" "datasets==5.1.0" "bitsandbytes==0.50.2" "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" "huggingface-hub==2.3.0" "tokenizers==0.23.3" "safetensors==0.8.0"
+```
+
+```python
+import re
+import torch
+import transformers
+import trl
+import peft
+
+print(f"PyTorch version: {torch.__version__}")
+print(f"Transformers version: {transformers.__version__}")
+print(f"TRL version: {trl.__version__}")
+print(f"PEFT version: {peft.__version__}")
+
+# This model is released in bfloat16. GPUs without bfloat16 support, like the T4, load it in float16 instead:
+# the conversion is exact for almost every weight, and the LoRA adapters train in float32 either way.
+use_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+dtype = torch.bfloat16 if use_bf16 else torch.float16
+print(f"Precision: {dtype}")
+```
+
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+PyTorch version: 2.14.1+cu130
+Transformers version: 5.24.1
+TRL version: 1.16.0
+PEFT version: 0.21.2
+Precision: torch.bfloat16
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
+### Step 1: Load the vision model and processor
+
+Load the model and its processor. Set `padding_side="left"` so batched generation continues each prompt right where it ends. During training, `GRPOTrainer` passes the image pixels to `generate()` in float32, so a hook casts them to the precision of the vision encoder.
+
+```python
+from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
+
+model_id = "LiquidAI/LFM3-VL-2B"
+
+# Load the model and processor
+model = AutoModelForImageTextToText.from_pretrained(
+    model_id,
+    dtype=dtype,
+    device_map="cuda",  # load the weights onto the GPU
+    # quantization_config=BitsAndBytesConfig(load_in_4bit=True),  # for QLoRA
+)
+# GRPOTrainer passes the image pixels to generate() in float32: cast them to the precision of the vision encoder
+model.model.vision_tower.patch_embed.register_forward_pre_hook(lambda module, args: (args[0].to(module.weight.dtype),))
+
+processor = AutoProcessor.from_pretrained(
+    model_id,
+    padding_side="left",
+    trust_remote_code=True,  # The image processor requires custom code
+)
+
+print(f"Parameters: {model.num_parameters():,}")
+```
+
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- processing_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- image_processing_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- configuration_lfm3.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- configuration_lfm3_vl.py
+- configuration_lfm3.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- video_processing_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+Parameters: 1,918,181,888
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
+### Step 2: Prepare and format the image dataset for RLVR
+
+Load the [unsloth/LaTeX_OCR](https://huggingface.co/datasets/unsloth/LaTeX_OCR) dataset, with 240 training examples of rendered formulas from physics papers, each with the LaTeX that produced it. The full dataset holds about 76,000 formulas. The reference LaTeX puts a space between all tokens (`\frac { 1 } { 2 }`) and uses the conventions of these papers: `{ \cal R }` where recent LaTeX writes `\mathcal { R }`, extra braces like `{ \dot { \phi } } ^ { 2 }`. The original model reads the formulas well but writes its own style, so GRPO has something to learn.
+
+This guide trains on 240 formulas from the `train` split and evaluates on 100 formulas from the `test` split.
+
+For more information on dataset formatting, refer to the [Dataset guide](/lfm/fine-tuning/datasets).
+
+```python
+from datasets import load_dataset
+
+dataset_id = "unsloth/LaTeX_OCR"
+dataset = load_dataset(dataset_id)
+dataset = dataset.rename_column("text", "latex")
+train_dataset = dataset["train"].shuffle(seed=42).select(range(240))
+eval_dataset = dataset["test"].shuffle(seed=42).select(range(100))
+print(dataset)
+```
+
+{/* OUTPUT:start */}
+```text Output
+DatasetDict({
+    train: Dataset({
+        features: ['image', 'latex'],
+        num_rows: 68686
+    })
+    test: Dataset({
+        features: ['image', 'latex'],
+        num_rows: 7632
+    })
+})
+```
+{/* OUTPUT:end */}
+
+Look at one training example:
+
+```python
+example = train_dataset[0]
+print(f"\nReference LaTeX:\n{example['latex']}")
+example["image"]
+```
+
+{/* OUTPUT:start */}
+```text Output
+Reference LaTeX:
+\langle A + | A - \rangle = \det \left( \frac { C ^ { \dagger } C } { C ^ { \dagger } C + M ^ { 2 } } \right) ^ { 1 / 2 } .
+```
+
+<img src="/images/lfm/fine-tuning/outputs/vision-rlvr/vision-rlvr-1.png" alt="Output"></img>
+{/* OUTPUT:end */}
+
+Each prompt is one user message with the instruction. GRPO only needs prompts: the reference LaTeX stays in its own column, and TRL passes it to the reward functions. TRL also puts the picture of the `image` column in front of the text.
+
+This guide keeps the model's reasoning on, as the chat template does by default: the model thinks, then answers.
+
+Add a prompt to each example, next to its image and reference LaTeX, in the prompt-only format that TRL reads directly:
+
+```json
+{
+  "image": "<PIL.Image of the formula>",
+  "prompt": [
+    {"role": "user", "content": "<instruction>"}
+  ],
+  "latex": "<reference LaTeX>"
+}
+```
+
+```python
+INSTRUCTION = "Transcribe the formula in the picture into LaTeX. Answer with the LaTeX only, in a single $$ ... $$ block."
+
+def to_prompt(example):
+    return {"prompt": [{"role": "user", "content": INSTRUCTION}]}
+
+train_dataset = train_dataset.map(to_prompt)
+print(train_dataset)
+```
+
+{/* OUTPUT:start */}
+```text Output
+Dataset({
+    features: ['image', 'latex', 'prompt'],
+    num_rows: 240
+})
+```
+{/* OUTPUT:end */}
+
+The rewards score each answer, and the evaluation uses them too. TRL parses each completion into a message with the reasoning (`reasoning_content`) and the answer (`content`). A completion that runs out of tokens before the end of its reasoning has no answer, and gets no reward.
+
+- **Format** (0 or 1): the answer is exactly one `$$ ... $$` block, with nothing around it.
+- **LaTeX** (0 to 1): how close the LaTeX in the block is to the reference. The code splits both into LaTeX tokens (`\frac`, `{`, `x`, ...), so spaces don't count, and computes `1 - edit distance / length`. An exact transcription scores 1.
+
+```python
+BLOCK = re.compile(r"\s*\$\$([^$]+)\$\$\s*")  # the LaTeX inside holds no "$"
+TOKEN = re.compile(r"\\[a-zA-Z]+|\\.|\S")
+
+def latex_of(answer):
+    """The LaTeX in the answer's first $$ ... $$ block, or None."""
+    match = BLOCK.search(answer or "")
+    return match.group(1) if match else None
+
+def similarity(prediction, reference):
+    """1 - (edit distance between the LaTeX token sequences) / (length of the longer one)."""
+    a, b = TOKEN.findall(prediction), TOKEN.findall(reference)
+    previous = list(range(len(b) + 1))
+    for i, token_a in enumerate(a, 1):
+        current = [i]
+        for j, token_b in enumerate(b, 1):
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (token_a != token_b)))
+        previous = current
+    return 1 - previous[-1] / max(len(a), len(b), 1)
+
+def format_reward(completions, **kwargs):
+    return [float(BLOCK.fullmatch(completion[0].get("content") or "") is not None) for completion in completions]
+
+def latex_reward(completions, latex, **kwargs):
+    rewards = []
+    for completion, reference in zip(completions, latex):
+        prediction = latex_of(completion[0].get("content"))
+        rewards.append(similarity(prediction, reference) if prediction is not None else 0.0)
+    return rewards
+
+reference = "\\frac { 1 } { 2 } m v ^ { 2 }"
+for answer in ["$$\\frac{1}{2} m v^{2}$$", "$$\\frac{1}{2} m v^2$$", "The formula is $$\\frac{1}{2}mv^{2}$$", None]:
+    completion = [{"role": "assistant", "content": answer}]
+    print(f"{answer!r:<42} format {format_reward([completion])[0]:.0f} | LaTeX {latex_reward([completion], [reference])[0]:.2f}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+'$$\\frac{1}{2} m v^{2}$$'                 format 1 | LaTeX 1.00
+'$$\\frac{1}{2} m v^2$$'                   format 1 | LaTeX 0.85
+'The formula is $$\\frac{1}{2}mv^{2}$$'    format 0 | LaTeX 1.00
+None                                       format 0 | LaTeX 0.00
+```
+{/* OUTPUT:end */}
+
+### Step 3: Evaluate the base model
+
+Before training, evaluate how well the model transcribes the 100 evaluation formulas, with greedy decoding and the repetition penalty recommended in the model card, and report:
+
+- **Format**: the share of answers that are exactly one `$$ ... $$` block.
+- **Exact match**: the share of transcriptions with the same LaTeX tokens as the reference.
+- **Similarity**: the average LaTeX reward.
+- **Output tokens**: the average length of the reasoning and the answer, which sets the latency.
+
+```python
+from tqdm.auto import tqdm
+
+@torch.no_grad()
+def transcribe(model, images, max_new_tokens=2048):
+    """The parsed message (reasoning and answer) of the model for each picture, and its length in tokens."""
+    messages = [[{"role": "user", "content": [{"type": "image", "image": image}, {"type": "text", "text": INSTRUCTION}]}] for image in images]
+    inputs = processor.apply_chat_template(
+        messages, add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt", processor_kwargs={"padding": True}
+    ).to(model.device, dtype=dtype)
+    outputs = model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False, repetition_penalty=1.1)[:, inputs["input_ids"].shape[1]:]
+    results = []
+    for prompt_ids, output_ids in zip(inputs["input_ids"], outputs):
+        output_ids = output_ids[output_ids != processor.tokenizer.pad_token_id].tolist()
+        prompt_ids = prompt_ids[prompt_ids != processor.tokenizer.pad_token_id].tolist()
+        results.append((processor.tokenizer.parse_response(output_ids, prefix=prompt_ids), len(output_ids)))
+    return results
+
+def evaluate(model, batch_size=50):
+    model.eval()
+    formats, exact, similarities, tokens = 0, 0, 0.0, 0
+    for start in tqdm(range(0, len(eval_dataset), batch_size), desc="Evaluating"):
+        batch = eval_dataset.select(range(start, min(start + batch_size, len(eval_dataset))))
+        for (message, length), reference in zip(transcribe(model, batch["image"]), batch["latex"]):
+            completion = [message]
+            formats += format_reward([completion])[0]
+            reward = latex_reward([completion], [reference])[0]
+            similarities += reward
+            exact += reward == 1.0
+            tokens += length
+    n = len(eval_dataset)
+    return {"format": formats / n, "exact_match": exact / n, "similarity": similarities / n, "tokens": tokens / n}
+
+def show(r, title):
+    print(f"{title}: format {r['format']:.1%} | exact match {r['exact_match']:.1%} | similarity {r['similarity']:.3f} | {r['tokens']:.0f} output tokens")
+
+baseline = evaluate(model)
+show(baseline, "Before training")
+```
+
+{/* OUTPUT:start */}
+```text Output
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+Before training: format 100.0% | exact match 38.0% | similarity 0.909 | 535 output tokens
+```
+{/* OUTPUT:end */}
+
+### Step 4: Configure the trainer for RLVR
+
+In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The vision encoder uses some of the same names, so the code selects the language model's layers with a regular expression and leaves the vision encoder frozen.
+
+Configure the LoRA adapter, then set up `GRPOTrainer` with the two rewards from Step 2.
+
+```python
+from peft import LoraConfig
+
+peft_config = LoraConfig(
+    r=16,
+    lora_alpha=32,
+    target_modules=r".*language_model.*\.(q_proj|k_proj|v_proj|o_proj|in_proj|out_proj|w1|w2|w3)",  # LM attention, convolutions, and MLP
+    task_type="CAUSAL_LM",
+)
+```
+
+At each step, the model writes 8 completions for each of 4 pictures, and GRPO compares the rewards of the 8 completions of a picture: it makes the better ones more likely and the worse ones less likely.
+
+```python
+from trl import GRPOConfig, GRPOTrainer
+
+# Set the configuration for RLVR
+grpo_config = GRPOConfig(
+    output_dir="./vision-grpo-model",
+    max_steps=60,                   # one pass over the 240 formulas
+    per_device_train_batch_size=8,
+    gradient_accumulation_steps=4,  # 4 pictures × 8 completions
+    gradient_checkpointing=True,
+    learning_rate=5e-5,
+    lr_scheduler_type="constant_with_warmup",
+    warmup_steps=0.05,              # fraction of the total steps
+    num_generations=8,              # completions per picture, compared as a group
+    max_completion_length=1024,     # reasoning cut at the limit gets no reward, so it stays short
+    temperature=1.0,                # above inference settings: GRPO only learns when completions differ
+    logging_steps=5,
+    save_strategy="no",
+    bf16=use_bf16,
+    fp16=not use_bf16,              # float16 if no bfloat16 support
+    report_to="none",
+)
+
+# Define the trainer
+trainer = GRPOTrainer(
+    model=model,
+    reward_funcs=[format_reward, latex_reward],
+    args=grpo_config,
+    train_dataset=train_dataset,
+    processing_class=processor,
+    peft_config=peft_config,
+)
+
+trainer.model.print_trainable_parameters()
+```
+
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/training_args.py:1541: FutureWarning: `gradient_checkpointing` is deprecated and will be removed in v6. Use `activation_checkpointing` instead.
+  warnings.warn(f"`{old}` is deprecated and will be removed in v6. Use `{new}` instead.", FutureWarning)
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+[RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
+trainable params: 16,105,472 || all params: 1,934,287,360 || trainable%: 0.8326
+```
+{/* OUTPUT:end */}
+
+### Step 5: Train the vision model with RLVR
+
+Launch training:
+
+```python
+trainer.train()
+```
+
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3289: FutureWarning: `gradient_checkpointing_disable` is deprecated and will be removed in v6. Use `activation_checkpointing_disable` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3204: FutureWarning: `gradient_checkpointing_enable` is deprecated and will be removed in v6. Use `activation_checkpointing_enable` instead.
+  warnings.warn(
+[60/60 45:09, Epoch 1/1]
+Step  Training Loss
+5     0.117938
+10    0.152930
+15    0.081609
+20    0.079160
+25    0.133744
+30    0.118910
+35    0.034549
+40    0.002071
+45    0.051220
+50    0.021166
+55    0.008581
+60    -0.012204
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3289: FutureWarning: `gradient_checkpointing_disable` is deprecated and will be removed in v6. Use `activation_checkpointing_disable` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3204: FutureWarning: `gradient_checkpointing_enable` is deprecated and will be removed in v6. Use `activation_checkpointing_enable` instead.
+  warnings.warn(
+TrainOutput(global_step=60, training_loss=0.06580616353700558, metrics={'train_runtime': 2767.5578, 'train_samples_per_second': 0.694, 'train_steps_per_second': 0.022, 'total_flos': 0.0, 'train_loss': 0.06580616353700558, 'epoch': 1.0})
+```
+{/* OUTPUT:end */}
+
+Then check the peak GPU memory the training used:
+
+```python
+print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Peak GPU memory: 28.6 GB
+```
+{/* OUTPUT:end */}
+
+### Step 6: Evaluate the fine-tuned model
+
+Run the same evaluation on the trained model.
+
+```python
+trained = evaluate(trainer.model)
+show(baseline, "Before training")
+show(trained, "After training")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Before training: format 100.0% | exact match 38.0% | similarity 0.909 | 535 output tokens
+After training: format 100.0% | exact match 47.0% | similarity 0.948 | 323 output tokens
+```
+{/* OUTPUT:end */}
+
+To see what changed, transcribe a few evaluation formulas with the original model and the trained one, and render the LaTeX. With LoRA, you don't need to load the original model again: `disable_adapter()` temporarily turns the adapter off.
+
+```python
+from IPython.display import Markdown, display
+
+trainer.model.eval()
+for example in eval_dataset.select(range(4)):
+    with trainer.model.disable_adapter():
+        [(original, original_length)] = transcribe(trainer.model, [example["image"]])
+    [(trained_message, trained_length)] = transcribe(trainer.model, [example["image"]])
+    display(example["image"])
+    for name, message, length in [("Original", original, original_length), ("Trained", trained_message, trained_length)]:
+        prediction = latex_of(message.get("content"))
+        reward = latex_reward([[message]], [example["latex"]])[0]
+        print(f"{name} ({length} tokens, LaTeX reward {reward:.2f}): {prediction}")
+    print(f"Reference: {example['latex']}")
+    display(Markdown(f"Reference: $${example['latex']}$$"))
+```
+
+{/* OUTPUT:start */}
+<img src="/images/lfm/fine-tuning/outputs/vision-rlvr/vision-rlvr-2.png" alt="Output"></img>
+
+```text Output
+Original (161 tokens, LaTeX reward 1.00):  \varepsilon = \left( 1 + \sum _ { i } x ^ { i } \Omega _ { i } \right) \chi , 
+Trained (131 tokens, LaTeX reward 1.00):  \varepsilon = \left( 1 + \sum _ { i } x ^ { i } \Omega _ { i } \right) \chi , 
+Reference: \varepsilon = \left( 1 + \sum _ { i } x ^ { i } \Omega _ { i } \right) \chi ,
+<IPython.core.display.Markdown object>
+```
+
+<img src="/images/lfm/fine-tuning/outputs/vision-rlvr/vision-rlvr-3.png" alt="Output"></img>
+
+```text Output
+Original (756 tokens, LaTeX reward 0.89):  \frac { d \mathcal { H } ( t ) } { d t } = - 3 H \dot { \phi } ^ { 2 } ( t ) - \int d t ^ { \prime } \dot { \phi } ( t ) \Gamma ( t , t ^ { \prime } ) \dot { \phi } ( t ^ { \prime } ) . 
+Trained (373 tokens, LaTeX reward 0.89):  \frac { d \mathcal { H } ( t ) } { d t } = - 3 H \dot { \phi } ^ { 2 } ( t ) - \int d t ^ { \prime } \dot { \phi } ( t ) \Gamma ( t , t ^ { \prime } ) \dot { \phi } ( t ^ { \prime } ) . 
+Reference: \frac { d { \cal H } ( t ) } { d t } = - 3 H { \dot { \phi } } ^ { 2 } ( t ) - \int d t ^ { \prime } { \dot { \phi } } ( t ) \Gamma ( t , t ^ { \prime } ) { \dot { \phi } } ( t ^ { \prime } ) .
+<IPython.core.display.Markdown object>
+```
+
+<img src="/images/lfm/fine-tuning/outputs/vision-rlvr/vision-rlvr-4.png" alt="Output"></img>
+
+```text Output
+Original (1017 tokens, LaTeX reward 0.82): \tilde{\partial} \frac{\delta Z}{\delta h_i(x, \bar{x})} = \frac{1}{\pi} \sum_{j,n} \frac{(-1)^{n-1}}{(n-1)!} \partial^{n-1} \left( h_j \left\langle [\Phi^i \Phi^j]_n e^{-\frac{1}{2} \int h \cdot \Phi} \right\rangle \right).
+Trained (575 tokens, LaTeX reward 0.90):  \bar { \partial } \frac { \delta Z } { \delta h _ { i } ( x , \bar { x } ) } = \frac { 1 } { \pi } \sum _ { j , n } \frac { ( - 1 ) ^ { n - 1 } } { ( n - 1 ) ! } \partial ^ { n - 1 } \left( h _ { j } \left\langle [ \Phi ^ { i } \Phi ^ { j } ] _ { n } e ^ { - \frac { 1 } { n } \int h . \Phi } \right\rangle \right) .
+Reference: \bar { \partial } \frac { \delta Z } { \delta h _ { i } ( x , \bar { x } ) } = \frac { 1 } { \pi } \sum _ { j , n } ^ { } \frac { ( - 1 ) ^ { n - 1 } } { ( n - 1 ) ! } \partial ^ { n - 1 } \left( h _ { j } \left< \left[ \Phi ^ { i } \Phi ^ { j } \right] _ { n } e ^ { - \frac { 1 } { \pi } \int { \bf h \cdot \Phi } } \right> \right) .
+<IPython.core.display.Markdown object>
+```
+
+<img src="/images/lfm/fine-tuning/outputs/vision-rlvr/vision-rlvr-5.png" alt="Output"></img>
+
+```text Output
+Original (191 tokens, LaTeX reward 0.85): \rho ( \lambda _ { 1 } , \lambda _ { 2 } , \dots , \lambda _ { s } ) = \operatorname * { d e t } _ { 1 \leq a , b \leq s } K _ { N } ( \lambda _ { a } , \lambda _ { b } ) \, ,
+Trained (191 tokens, LaTeX reward 0.85): \rho ( \lambda _ { 1 } , \lambda _ { 2 } , \dots , \lambda _ { s } ) = \operatorname * { d e t } _ { 1 \leq a , b \leq s } K _ { N } ( \lambda _ { a } , \lambda _ { b } ) \, ,
+Reference: \rho ( \lambda _ { 1 } , \lambda _ { 2 } , \ldots , \lambda _ { s } ) = \det _ { 1 \leq a , b \leq s } K _ { N } ( \lambda _ { a } , \lambda _ { b } ) \ ,
+<IPython.core.display.Markdown object>
+```
+{/* OUTPUT:end */}
+
+And the summary over the evaluation formulas:
+
+```python
+print(f"{'':<16}{'original':>10}{'trained':>10}")
+for metric in ["format", "exact_match"]:
+    print(f"{metric:<16}{baseline[metric]:>10.1%}{trained[metric]:>10.1%}")
+print(f"{'similarity':<16}{baseline['similarity']:>10.3f}{trained['similarity']:>10.3f}")
+print(f"{'output tokens':<16}{baseline['tokens']:>10.0f}{trained['tokens']:>10.0f}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+                  original   trained
+format              100.0%    100.0%
+exact_match          38.0%     47.0%
+similarity           0.909     0.948
+output tokens          535       323
+```
+{/* OUTPUT:end */}
+
+### Step 7: Save and merge the model
+
+Save the LoRA adapter, then merge it into the base weights.
+
+```python
+trainer.save_model("./vision-grpo-model-lora")
+
+output_dir = "./vision-grpo-model-merged"
+merged_model = trainer.model.merge_and_unload()
+merged_model.save_pretrained(output_dir)
+processor.save_pretrained(output_dir)
+print(f"Merged model saved to: {output_dir}")
+
+# To push the merged model to the Hugging Face Hub, log in and uncomment:
+# from huggingface_hub import login
+# login()
+# merged_model.push_to_hub("your-username/vision-grpo-model")
+# processor.push_to_hub("your-username/vision-grpo-model")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Merged model saved to: ./vision-grpo-model-merged
+```
+{/* OUTPUT:end */}
+
+To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [deploy it](/deployment/overview) with llama.cpp, MLX, or vLLM.
+
+## Next steps
+
+- **Your own checker**: any program that scores an answer is a reward: a LaTeX compiler, a unit test, a schema validator, a calculator.
+- **Longer training**: the dataset has 68,000 training formulas, and more steps keep improving the rewards.
+- **Faster generation**: most of the training time goes into writing completions. With an inference engine that supports the model, set `use_vllm=True` in `GRPOConfig`.
+
+<CardGroup cols={2}>
+
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
+  Choose a supported runtime and prepare the model for deployment.
+</Card>
+
+</CardGroup>

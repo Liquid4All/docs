@@ -154,18 +154,44 @@
           {
             "group": "Fine-tune",
             "pages": [
+              "lfm/fine-tuning/overview",
+              "lfm/fine-tuning/datasets",
               {
-                "group": "Fine-tuning",
-                "icon": {"name": "sliders", "style": "light"},
+                "group": "Fine-tuning techniques",
+                "icon": {"name": "graduation-cap", "style": "light"},
+                "expanded": false,
                 "pages": [
-                  "lfm/fine-tuning/overview",
-                  "lfm/fine-tuning/liquid-finetune",
-                  "lfm/fine-tuning/datasets",
+                  "lfm/fine-tuning/techniques/cpt",
+                  "lfm/fine-tuning/techniques/sft",
+                  "lfm/fine-tuning/techniques/preference-tuning",
+                  "lfm/fine-tuning/techniques/verifiable-rewards",
+                  "lfm/fine-tuning/techniques/antidoom"
+                ]
+              },
+              {
+                "group": "By model type",
+                "icon": {"name": "cubes", "style": "light"},
+                "expanded": false,
+                "pages": [
+                  "lfm/fine-tuning/model-type/vision-sft",
+                  "lfm/fine-tuning/model-type/vision-rlvr",
+                  "lfm/fine-tuning/model-type/audio-voice-commands",
+                  "lfm/fine-tuning/model-type/audio-new-voice",
+                  "lfm/fine-tuning/model-type/omni-voice-commands",
+                  "lfm/fine-tuning/model-type/omni-image-qa",
+                  "lfm/fine-tuning/model-type/decision-sft"
+                ]
+              },
+              {
+                "group": "Fine-tuning frameworks",
+                "icon": {"name": "sliders", "style": "light"},
+                "expanded": false,
+                "pages": [
                   "lfm/fine-tuning/trl",
                   "lfm/fine-tuning/unsloth",
+                  "lfm/fine-tuning/liquid-finetune",
                   "lfm/fine-tuning/halo"
-                ],
-                "expanded": false
+                ]
               }
             ]
           }
@@ -403,6 +429,10 @@
     ]
   },
   "redirects": [
+    {
+      "source": "/lfm/fine-tuning/frameworks",
+      "destination": "/lfm/fine-tuning/overview"
+    },
     {
       "source": "/examples/android/leap-koog-agent",
       "destination": "/examples/android/tool-calling-agent"
