@@ -111,7 +111,7 @@ flowchart TD
 
 ### Step 1: Sample frames
 
-Sending every frame of a 60 fps video would be slow and expensive, and objects barely move between neighboring frames. The `decisions()` function starts by asking ffmpeg for `--fps` frames per second (5 by default), saved as JPEG files in a temporary folder.:
+Sending every frame of a 60 fps video would be slow and expensive, and objects barely move between neighboring frames. The `decisions()` function starts by asking ffmpeg for `--fps` frames per second (5 by default), saved as JPEG files in a temporary folder:
 
 ```python
 def decisions(clip, opts, tmp):
