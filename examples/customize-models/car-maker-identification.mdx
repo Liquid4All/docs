@@ -151,7 +151,7 @@ Here's the systematic approach we follow to fine-tune LFM2-VL models for car mak
 
 3. **Fine-tune with LoRA**. Apply parameter-efficient fine-tuning using Low-Rank Adaptation to improve model accuracy while keeping computational costs manageable.
 
-4. **Evaluate improvements**. Compare fine-tuned model performance against baselines to measure the effectiveness of our customization. If you are happy with th results, you are done. Otherwise, you need to dig deeper into model failures and improve the dataset you started with, or the fine-tuning process.
+4. **Evaluate improvements**. Compare fine-tuned model performance against baselines to measure the effectiveness of our customization. If you are happy with the results, you are done. Otherwise, you need to dig deeper into model failures and improve the dataset you started with, or the fine-tuning process.
 
 Let's go one by one.
 
@@ -367,7 +367,7 @@ If you inspect the confusion matrix of the 3B model, you will see that the model
 
 ![Confusion matrix for LFM2-VL-3B with structured generation, showing only valid car maker names](/images/examples/customize-models/assets/images/confusion_matrix_lfm2_3b_structured_generation-f93ecf885ff6ee370009f1c97873de1b.png)
 
-At this point you need to decide if the performance is good enough for your use case. If it is, you are done. Otherwis, it is time to fine-tune the model.
+At this point you need to decide if the performance is good enough for your use case. If it is, you are done. Otherwise, it is time to fine-tune the model.
 
 ## Step 4. Fine tuning with LoRA
 
@@ -439,7 +439,7 @@ The confusion matrix for the fine-tuned model is the following:
 
 ## What's next?
 
-In this example we showed you the main steps to fine-tune a Vision Language Model for an image identification tasks.
+In this example we showed you the main steps to fine-tune a Vision Language Model for an image identification task.
 
 As we said before, the quality of your final model directly depends on the quality of the dataset used for the fine-tuning.
 
