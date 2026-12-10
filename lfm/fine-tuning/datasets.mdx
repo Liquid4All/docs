@@ -57,6 +57,16 @@ Quality and distribution matter more than volume: match the inputs your model se
 
 When you collect more data later, retrain from the base model on the combined dataset. It gives more predictable results than training an already fine-tuned checkpoint on the new examples only.
 
+## Check your first row
+
+Before a full run, inspect one formatted example and one batch from the trainer:
+
+- Check that the system prompt, chat template, thinking mode, and tool definitions match production, and that special tokens appear only once.
+- Check the training targets. For SFT with answer-only loss, prompt and padding labels should be `-100`, while the intended answer tokens receive a loss. Multimodal guides also show how to check image, audio, and speech-code inputs and targets.
+- Check that each input matches its reference answer, preference pair, or reward target, and that truncation keeps the information needed to solve the task.
+
+Use the matching technique or model-type guide for the batch checks, then run a short smoke test before scaling up.
+
 ## Continued pre-training datasets (CPT)
 
 To teach a model a new language or domain, train on raw text. Each document is one row in a `text` column, which is the format TRL expects for plain language modeling:

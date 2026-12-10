@@ -1,5 +1,5 @@
 ---
-title: "Overview"
+title: "Fine-tune LFMs"
 sidebarTitle: "Overview"
 description: "Customize any Liquid Foundation Model (LFM) for your task: choose a model, establish a baseline, fine-tune it, and deploy it."
 ---
@@ -104,6 +104,8 @@ Start with approaches that need no training. They are cheap, iterate fast, and d
 | Fine-tuning | The model's weights | The approaches above fall short on quality, format, latency, or cost |
 
 These approaches combine well: RAG supplies up-to-date facts, while fine-tuning teaches the model how to use them in your format.
+
+For strict JSON or other structured output, try constrained decoding with your runtime's JSON-schema support before training. For tool calls, check the [native call format](/lfm/key-concepts/tool-use), tool descriptions, and argument schemas first.
 
 ## Step 3: Fine-tune LFMs
 
