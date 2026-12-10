@@ -151,7 +151,7 @@ Here's the systematic approach we follow to fine-tune LFM2-VL models for car mak
 
 3. **Fine-tune with LoRA**. Apply parameter-efficient fine-tuning using Low-Rank Adaptation to improve model accuracy while keeping computational costs manageable.
 
-4. **Evaluate improvements**. Compare fine-tuned model performance against baselines to measure the effectiveness of our customization. If you are happy with th results, you are done. Otherwise, you need to dig deeper into model failures and improve the dataset you started with, or the fine-tuning process.
+4. **Evaluate improvements**. Compare fine-tuned model performance against baselines to measure the effectiveness of our customization. If you are happy with the results, you are done. Otherwise, you need to dig deeper into model failures and improve the dataset you started with, or the fine-tuning process.
 
 Let's go one by one.
 
@@ -183,7 +183,7 @@ The dataset includes additional splits with various image corruptions (gaussian 
 
 ## Step 2. Baseline performance of LFM2-VL models
 
-Before embarking into any fine-tuning experiment, we need to establish a baseline performance for existing models. In this case, we will evaluate the peformance of
+Before embarking into any fine-tuning experiment, we need to establish a baseline performance for existing models. In this case, we will evaluate the performance of
 
 * LFM2-VL-450M
 * LFM2-VL-1.6B
@@ -367,7 +367,7 @@ If you inspect the confusion matrix of the 3B model, you will see that the model
 
 ![Confusion matrix for LFM2-VL-3B with structured generation, showing only valid car maker names](/images/examples/customize-models/assets/images/confusion_matrix_lfm2_3b_structured_generation-f93ecf885ff6ee370009f1c97873de1b.png)
 
-At this point you need to decide if the performance is good enough for your use case. If it is, you are done. Otherwis, it is time to fine-tune the model.
+At this point you need to decide if the performance is good enough for your use case. If it is, you are done. Otherwise, it is time to fine-tune the model.
 
 ## Step 4. Fine tuning with LoRA
 
@@ -392,13 +392,13 @@ The train loss curves for the 3 models stabilize around very different loss valu
 
 At this stage we know that for the same training dataset, the LFM2-VL-3B model is able to fit the data better than the other two models.
 
-Apart from this, the train loss curves do not tell us much about the actual model peformance. Language Models are highly parametric neural networks, that can fit **anything** in the training dataset. This **anything** includes both actual patterns in the data, and noise, that does not generalize to the test set.
+Apart from this, the train loss curves do not tell us much about the actual model performance. Language Models are highly parametric neural networks, that can fit **anything** in the training dataset. This **anything** includes both actual patterns in the data, and noise, that does not generalize to the test set.
 
 So, to get a better understanding of the model performance, we need to evaluate the model on a held-out dataset. This is what the evaluation loss curve tells us.
 
 ![Evaluation loss curves on held-out data for the fine-tuned LFM2-VL models](/images/examples/customize-models/assets/images/eval_loss-dc36b175d7b477b1a872968ee044c8f6.png)
 
-Again LFM2-VL-3B is able to fit the data better than the other two models. When you look at its evaluation loss curve, you can see that it is stricly decreasing, meaning the model is learning epoch by epoch and still has not gotten to the point of overfitting.
+Again LFM2-VL-3B is able to fit the data better than the other two models. When you look at its evaluation loss curve, you can see that it is strictly decreasing, meaning the model is learning epoch by epoch and still has not gotten to the point of overfitting.
 
 The following table shows the evaluation loss at different checkpoints during fine-tuning:
 
@@ -439,7 +439,7 @@ The confusion matrix for the fine-tuned model is the following:
 
 ## What's next?
 
-In this example we showed you the main steps to fine-tune a Vision Language Model for an image identification tasks.
+In this example we showed you the main steps to fine-tune a Vision Language Model for an image identification task.
 
 As we said before, the quality of your final model directly depends on the quality of the dataset used for the fine-tuning.
 

@@ -1,0 +1,790 @@
+---
+title: "Supervised fine-tuning (SFT) for vision models"
+sidebarTitle: "Vision: SFT"
+description: "Fine-tune LFM vision language models (VLMs) on images with supervised fine-tuning (SFT): format an image-text dataset, train a LoRA adapter with TRL, evaluate it, and export it."
+---
+
+{/* Converted from finetuning/notebooks/lfm3_vl_sft_with_trl.ipynb in Liquid4All/cookbook by scripts/convertNotebooks.ts. Edited by hand since; sync changes back to the notebook. */}
+
+<div className="colab-link">
+  <a href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_vl_sft_with_trl.ipynb" target="_blank">
+    <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab"></img>
+  </a>
+</div>
+
+**Supervised fine-tuning (SFT)** of a vision language model (VLM) teaches the model an image task from examples of images and the answers you want. **Use SFT on a vision model when** you want it to read a kind of image the way your app needs, such as turning a document photo, a screenshot, or a chart into a fixed format, or answering in a set style about what it sees. For how SFT works, see [Supervised fine-tuning](/lfm/fine-tuning/techniques/sft).
+
+Compared with SFT on a text model, the training examples hold images, a processor turns each image into vision tokens, and the training usually leaves the vision encoder frozen and adapts only the language model.
+
+## Fine-tune LFM3-VL with SFT
+
+This guide trains a vision model to read photos of receipts into clean JSON that follows a fixed schema. The model first reads the receipt line by line in its reasoning, then writes the JSON. It trains the language model with [TRL](https://github.com/huggingface/trl) and LoRA on the reasoning and the answer, with the vision encoder frozen, and measures the valid JSON rate, field accuracy, and exact match on held-out receipts before and after training.
+
+Extracting structured data from images is a typical on-device task: the photo stays on the phone, and a small model that reliably fills your schema is faster and cheaper than a large general one.
+
+### Prerequisites
+
+- **GPU runtime**: in Colab, select a GPU in **Runtime** > **Change runtime type**. A free T4 is enough.
+- **Hugging Face account (optional)**: only needed to push the fine-tuned model to the Hugging Face Hub in Step 7.
+
+### Installation & Setup
+
+Install the libraries, pinned to the versions this guide was tested with. Transformers supports LFM3 natively from version 5.23.0.
+
+```python
+%pip install -qqq "transformers==5.24.1" "trl==1.16.0" "peft==0.21.2" "accelerate==1.15.0" "datasets==5.1.0" "bitsandbytes==0.50.2" "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" "huggingface-hub==2.3.0" "tokenizers==0.23.3" "safetensors==0.8.0"
+```
+
+```python
+import json
+import torch
+import transformers
+import trl
+import peft
+
+print(f"PyTorch version: {torch.__version__}")
+print(f"Transformers version: {transformers.__version__}")
+print(f"TRL version: {trl.__version__}")
+print(f"PEFT version: {peft.__version__}")
+
+# This model is released in bfloat16. GPUs without bfloat16 support, like the T4, load it in float16 instead:
+# the conversion is exact for almost every weight, and the LoRA adapters train in float32 either way.
+use_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+dtype = torch.bfloat16 if use_bf16 else torch.float16
+print(f"Precision: {dtype}")
+```
+
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+PyTorch version: 2.14.1+cu130
+Transformers version: 5.24.1
+TRL version: 1.16.0
+PEFT version: 0.21.2
+Precision: torch.bfloat16
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
+### Step 1: Load the vision model and processor
+
+Load the model and its processor. Set `padding_side="left"` so batched generation continues each prompt right where it ends.
+
+The processor turns each picture into vision tokens, about one token per 32×32 pixels. The code limits pictures to 1280×1280 pixels (about 1,600 tokens) with the processor's `size` (`longest_edge` and `shortest_edge` are pixel counts): the text stays readable, and training and generation stay fast.
+
+```python
+from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
+
+model_id = "LiquidAI/LFM3-VL-2B"
+
+# Load the model and processor
+model = AutoModelForImageTextToText.from_pretrained(
+    model_id,
+    dtype=dtype,
+    device_map="cuda",  # load the weights onto the GPU
+    # quantization_config=BitsAndBytesConfig(load_in_4bit=True),  # for QLoRA
+)
+
+processor = AutoProcessor.from_pretrained(
+    model_id,
+    padding_side="left",
+    size={"shortest_edge": 256 * 256, "longest_edge": 1280 * 1280},
+    trust_remote_code=True,  # The image processor requires custom code
+)
+
+print(f"Parameters: {model.num_parameters():,}")
+```
+
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- processing_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- image_processing_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- configuration_lfm3.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- configuration_lfm3_vl.py
+- configuration_lfm3.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-VL-2B:
+- video_processing_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+Parameters: 1,918,181,888
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
+### Step 2: Prepare and format the image dataset for SFT
+
+Load the [naver-clova-ix/cord-v2](https://huggingface.co/datasets/naver-clova-ix/cord-v2) dataset, with 800 training photos of receipts from shops and restaurants in Indonesia. Each photo comes with the printed text of each line and its meaning (item name, count, price, total, ...). The dataset has three splits: `train` (800), `validation` (100) and `test` (100). This guide trains on `train` and evaluates on `test`.
+
+For more information on dataset formatting, refer to the [Dataset guide](/lfm/fine-tuning/datasets).
+
+```python
+from datasets import load_dataset
+
+dataset_id = "naver-clova-ix/cord-v2"
+dataset = load_dataset(dataset_id)
+print(dataset)
+```
+
+{/* OUTPUT:start */}
+```text Output
+DatasetDict({
+    train: Dataset({
+        features: ['image', 'ground_truth'],
+        num_rows: 800
+    })
+    validation: Dataset({
+        features: ['image', 'ground_truth'],
+        num_rows: 100
+    })
+    test: Dataset({
+        features: ['image', 'ground_truth'],
+        num_rows: 100
+    })
+})
+```
+{/* OUTPUT:end */}
+
+Look at one training example:
+
+```python
+example = dataset["train"][1]
+print(f"\nPicture: {example['image'].size[0]}×{example['image'].size[1]} pixels")
+print(f"\nLabels:\n{json.dumps(json.loads(example['ground_truth'])['gt_parse'], indent=2, ensure_ascii=False)[:800]}")
+example["image"].resize((example["image"].width * 500 // example["image"].height, 500))
+```
+
+{/* OUTPUT:start */}
+```text Output
+Picture: 864×1296 pixels
+
+Labels:
+{
+  "menu": [
+    {
+      "nm": "SPGTHY BOLOGNASE",
+      "cnt": "1",
+      "price": "58,000"
+    },
+    {
+      "nm": "PEPPER AUS",
+      "cnt": "1",
+      "price": "165,000",
+      "sub": {
+        "nm": "WELL DONE"
+      }
+    },
+    {
+      "nm": "WAGYU RIBEYE",
+      "cnt": "1",
+      "price": "195,000",
+      "sub": {
+        "nm": "MEDIUM WELL"
+      }
+    },
+    {
+      "nm": "ICED LEMON TEA",
+      "cnt": "1",
+      "price": "22,000"
+    },
+    {
+      "nm": "FUSION TEA LYCHE",
+      "cnt": "1",
+      "price": "28,000"
+    },
+    {
+      "nm": "NUTTELA BROWNIES",
+      "cnt": "1",
+      "price": "35,000"
+    }
+  ],
+  "sub_total": {
+    "subtotal_price": "503,000",
+    "service_price": "25,150",
+    "tax_price": "52,815"
+  },
+  "total": {
+    "total_price": "580,965"
+  }
+}
+```
+
+<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-1.png" alt="Output"></img>
+{/* OUTPUT:end */}
+
+**Define the schema.** The code turns CORD's labels into a fixed schema: the purchased items in printed order, then the totals and the payment. Every value is copied exactly as printed (`"24,000"`, `"2 x"`), and a field that is not on the receipt is `null`. Item modifiers printed under an item (a size, a topping, the sugar level) are left out. A few receipts have two values for one field (for example two cash payments). They don't fit the schema, so the code drops them.
+
+```python
+FIELDS = {  # schema key -> CORD label
+    "subtotal": ("sub_total", "subtotal_price"),
+    "discount": ("sub_total", "discount_price"),
+    "service": ("sub_total", "service_price"),
+    "tax": ("sub_total", "tax_price"),
+    "total": ("total", "total_price"),
+    "cash": ("total", "cashprice"),
+    "change": ("total", "changeprice"),
+    "card": ("total", "creditcardprice"),
+}
+
+def to_schema(labels):
+    """The extraction of one receipt in the schema, or None when a field has several values."""
+    menu = labels.get("menu", [])
+    menu = menu if isinstance(menu, list) else [menu]
+    items = [{"name": item.get("nm"), "quantity": item.get("cnt"), "price": item.get("price")} for item in menu]
+    totals = {key: labels.get(group, {}).get(label) if isinstance(labels.get(group), dict) else None for key, (group, label) in FIELDS.items()}
+    extraction = {"items": items, **totals}
+    values = [v for item in items for v in item.values()] + list(totals.values())
+    if not all(v is None or isinstance(v, str) for v in values) or any(item["name"] is None for item in items):
+        return None
+    return extraction
+
+print(json.dumps(to_schema(json.loads(example["ground_truth"])["gt_parse"]), indent=2, ensure_ascii=False))
+```
+
+{/* OUTPUT:start */}
+```text Output
+{
+  "items": [
+    {
+      "name": "SPGTHY BOLOGNASE",
+      "quantity": "1",
+      "price": "58,000"
+    },
+    {
+      "name": "PEPPER AUS",
+      "quantity": "1",
+      "price": "165,000"
+    },
+    {
+      "name": "WAGYU RIBEYE",
+      "quantity": "1",
+      "price": "195,000"
+    },
+    {
+      "name": "ICED LEMON TEA",
+      "quantity": "1",
+      "price": "22,000"
+    },
+    {
+      "name": "FUSION TEA LYCHE",
+      "quantity": "1",
+      "price": "28,000"
+    },
+    {
+      "name": "NUTTELA BROWNIES",
+      "quantity": "1",
+      "price": "35,000"
+    }
+  ],
+  "subtotal": "503,000",
+  "discount": null,
+  "service": "25,150",
+  "tax": "52,815",
+  "total": "580,965",
+  "cash": null,
+  "change": null,
+  "card": null
+}
+```
+{/* OUTPUT:end */}
+
+**Write the reasoning.** The model thinks before it answers, and this guide keeps it that way. Asked about a receipt, the original model already starts its reasoning by reading the lines of the receipt. CORD gives the printed text of every line, so the code turns it into a short reasoning in the same spirit: the lines of the receipt, top to bottom. The model learns to read first, then fill the schema from what it read, and its reasoning stays short.
+
+```python
+from collections import defaultdict
+
+def receipt_lines(ground_truth):
+    """The printed lines of a receipt, top to bottom, each with its words left to right."""
+    rows = defaultdict(list)
+    for line in ground_truth["valid_line"]:
+        for word in line["words"]:
+            quad = word["quad"]
+            rows[word["row_id"]].append((min(quad["x1"], quad["x4"]), (quad["y1"] + quad["y3"]) / 2, word["text"]))
+    rows = sorted(rows.values(), key=lambda words: sum(y for _, y, _ in words) / len(words))
+    return [" ".join(text for _, _, text in sorted(words)) for words in rows]
+
+def reasoning(ground_truth):
+    return "The receipt reads, line by line:\n" + "\n".join(receipt_lines(ground_truth)) + "\n\nNow I fill the schema from these lines."
+
+print(reasoning(json.loads(example["ground_truth"])))
+```
+
+{/* OUTPUT:start */}
+```text Output
+The receipt reads, line by line:
+1 SPGTHY BOLOGNASE 58,000
+1 PEPPER AUS 165,000
+WELL DONE
+1 WAGYU RIBEYE 195,000
+MEDIUM WELL
+1 ICED LEMON TEA 22,000
+1 FUSION TEA LYCHE 28,000
+1 NUTTELA BROWNIES 35,000
+SUBTOTAL 503,000
+52,815
+PB1
+SVC CHRG 25,150
+DUE 580,965
+
+Now I fill the schema from these lines.
+```
+{/* OUTPUT:end */}
+
+**Build the conversations.** The system prompt holds the schema and the extraction rules, and the user message holds the photo. In the training conversations, the assistant message holds the reasoning (in `reasoning_content`) and the JSON answer, on one line. The chat template writes the reasoning between `<think>` and `</think>`.
+
+The conversations are built from the labels only. The photos stay in their `image` column, and TRL puts each photo in front of the user text. This way `map` doesn't decode and write again 770 large photos, which would need more RAM than a free Colab runtime has.
+
+Convert each example to the conversational format with an image column, which TRL reads directly:
+
+```json
+{
+  "messages": [
+    {"role": "system", "content": "<schema and extraction rules>"},
+    {"role": "user", "content": "Extract this receipt."},
+    {"role": "assistant", "content": "<gold JSON on one line>", "reasoning_content": "<receipt lines, top to bottom>"}
+  ],
+  "image": "<PIL.Image of the receipt>"
+}
+```
+
+```python
+SYSTEM_PROMPT = """Extract the receipt in the picture into a JSON object with exactly these keys, in this order:
+
+{"items": [{"name": string, "quantity": string or null, "price": string or null}], "subtotal": string or null, "discount": string or null, "service": string or null, "tax": string or null, "total": string or null, "cash": string or null, "change": string or null, "card": string or null}
+
+Rules:
+1. Output exactly one JSON object, on one line. No prose, no code fences.
+2. Copy every value exactly as printed: same digits, separators, symbols and spelling. Do not convert or compute values.
+3. `items` lists the purchased items in printed order. Leave out modifiers printed under an item (size, topping, sugar level).
+4. `quantity` is the count printed for the item, `price` the amount printed on the item's line.
+5. `subtotal` is the amount before tax and service, `discount` the total discount, `service` the service charge, `tax` the tax, `total` the amount to pay, `cash` the cash given, `change` the change returned, `card` the amount paid by card.
+6. A field that is not printed on the receipt is null."""
+
+def build_messages(image):
+    return [
+        {"role": "system", "content": [{"type": "text", "text": SYSTEM_PROMPT}]},
+        {"role": "user", "content": [{"type": "image", "image": image}, {"type": "text", "text": "Extract this receipt."}]},
+    ]
+
+def to_conversation(ground_truth):
+    ground_truth = json.loads(ground_truth)
+    extraction = to_schema(ground_truth["gt_parse"])
+    return {
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": "Extract this receipt."},  # TRL puts the picture before this text
+            {"role": "assistant", "content": json.dumps(extraction, ensure_ascii=False), "reasoning_content": reasoning(ground_truth)},
+        ],
+    }
+
+def keep(ground_truth):
+    return to_schema(json.loads(ground_truth)["gt_parse"]) is not None
+
+dataset = dataset.filter(keep, input_columns="ground_truth")
+train_dataset = dataset["train"].map(to_conversation, input_columns="ground_truth", remove_columns="ground_truth")
+print(f"{len(train_dataset)} training receipts, {len(dataset['test'])} test receipts")
+print(json.dumps(train_dataset[1]["messages"][2], indent=2, ensure_ascii=False)[:1200])
+```
+
+{/* OUTPUT:start */}
+```text Output
+770 training receipts, 96 test receipts
+{
+  "role": "assistant",
+  "content": "{\"items\": [{\"name\": \"SPGTHY BOLOGNASE\", \"quantity\": \"1\", \"price\": \"58,000\"}, {\"name\": \"PEPPER AUS\", \"quantity\": \"1\", \"price\": \"165,000\"}, {\"name\": \"WAGYU RIBEYE\", \"quantity\": \"1\", \"price\": \"195,000\"}, {\"name\": \"ICED LEMON TEA\", \"quantity\": \"1\", \"price\": \"22,000\"}, {\"name\": \"FUSION TEA LYCHE\", \"quantity\": \"1\", \"price\": \"28,000\"}, {\"name\": \"NUTTELA BROWNIES\", \"quantity\": \"1\", \"price\": \"35,000\"}], \"subtotal\": \"503,000\", \"discount\": null, \"service\": \"25,150\", \"tax\": \"52,815\", \"total\": \"580,965\", \"cash\": null, \"change\": null, \"card\": null}",
+  "reasoning_content": "The receipt reads, line by line:\n1 SPGTHY BOLOGNASE 58,000\n1 PEPPER AUS 165,000\nWELL DONE\n1 WAGYU RIBEYE 195,000\nMEDIUM WELL\n1 ICED LEMON TEA 22,000\n1 FUSION TEA LYCHE 28,000\n1 NUTTELA BROWNIES 35,000\nSUBTOTAL 503,000\n52,815\nPB1\nSVC CHRG 25,150\nDUE 580,965\n\nNow I fill the schema from these lines."
+}
+```
+{/* OUTPUT:end */}
+
+### Step 3: Evaluate the base model
+
+Before training, evaluate how well the model reads the receipts. Generate an extraction for each test receipt, with greedy decoding and the repetition penalty recommended in the model card, and compare it with the gold JSON:
+
+- **Valid JSON**: the answer after the reasoning parses as a JSON object (a Markdown code fence around it is tolerated, even though the rules ask for none).
+- **Field accuracy**: the share of fields with the right value. CORD's labels space words inconsistently (`"JASMINE MT ( L )"`), so strings are compared without case and spaces. `null` must stay `null`.
+- **Exact match**: every field is right.
+- **Output tokens**: the average length of the reasoning and the answer, which sets the latency on a phone.
+
+~~~~python
+from tqdm.auto import tqdm
+
+def parse_json(text):
+    """The JSON object in a model's answer, tolerating a Markdown code fence around it, or None."""
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[-1].rsplit("```", 1)[0]
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    return value if isinstance(value, dict) else None
+
+def flatten(value, path=""):
+    """Leaves of a JSON value as {path: value}, e.g. {"items[0].price": "24,000"}."""
+    if isinstance(value, dict):
+        return {k: v for key, child in value.items() for k, v in flatten(child, f"{path}.{key}" if path else key).items()}
+    if isinstance(value, list):
+        return {k: v for i, child in enumerate(value) for k, v in flatten(child, f"{path}[{i}]").items()} or {path: []}
+    return {path: value}
+
+def same(a, b):
+    if isinstance(a, str) and isinstance(b, str):
+        return "".join(a.split()).casefold() == "".join(b.split()).casefold()
+    return a == b
+
+def score(prediction, gold):
+    """Field accuracy of one prediction: matching fields / fields in the gold or the prediction."""
+    gold_fields, predicted_fields = flatten(gold), flatten(prediction)
+    paths = set(gold_fields) | set(predicted_fields)
+    if not paths:
+        return 1.0
+    return sum(p in gold_fields and p in predicted_fields and same(gold_fields[p], predicted_fields[p]) for p in paths) / len(paths)
+
+def answer(text):
+    """The answer after the reasoning, or None when the reasoning never ends."""
+    return text.split("</think>", 1)[1] if "</think>" in text else None
+
+@torch.no_grad()
+def generate(model, images, max_new_tokens=4096):
+    """The reasoning and answer of the model for each picture, as text, and their lengths in tokens."""
+    inputs = processor.apply_chat_template(
+        [build_messages(image) for image in images], add_generation_prompt=True, tokenize=True,
+        return_dict=True, return_tensors="pt", processor_kwargs={"padding": True},
+    ).to(model.device, dtype=dtype)
+    outputs = model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False, repetition_penalty=1.1)[:, inputs["input_ids"].shape[1]:]
+    lengths = (outputs != processor.tokenizer.pad_token_id).sum(dim=1).tolist()
+    return processor.batch_decode(outputs, skip_special_tokens=True), lengths
+
+def evaluate(model, batch_size=16):
+    model.eval()
+    examples = dataset["test"]
+    valid, accuracy, exact, tokens = 0, 0.0, 0, 0
+    for start in tqdm(range(0, len(examples), batch_size), desc="Evaluating"):
+        batch = examples.select(range(start, min(start + batch_size, len(examples))))
+        texts, lengths = generate(model, batch["image"])
+        tokens += sum(lengths)
+        for text, example in zip(texts, batch):
+            gold = to_schema(json.loads(example["ground_truth"])["gt_parse"])
+            prediction = parse_json(answer(text) or "")
+            if prediction is None:
+                continue  # invalid JSON scores 0 on every metric
+            valid += 1
+            field_accuracy = score(prediction, gold)
+            accuracy += field_accuracy
+            exact += field_accuracy == 1.0
+    n = len(examples)
+    return {"valid_json": valid / n, "field_accuracy": accuracy / n, "exact_match": exact / n, "tokens": tokens / n}
+
+def show(r, title):
+    print(f"{title}: valid JSON {r['valid_json']:.1%} | field accuracy {r['field_accuracy']:.1%} | exact match {r['exact_match']:.1%} | {r['tokens']:.0f} output tokens")
+
+baseline = evaluate(model, batch_size=32)
+show(baseline, "Before training")
+~~~~
+
+### Step 4: Configure the trainer for SFT
+
+In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The vision encoder uses some of the same names, so the code selects the language model's layers with a regular expression and leaves the vision encoder frozen: it already sees receipts well, and the model only has to learn what to write.
+
+Configure the LoRA adapter, then set up `SFTTrainer` for the conversations.
+
+```python
+from peft import LoraConfig
+
+peft_config = LoraConfig(
+    r=16,
+    lora_alpha=32,
+    lora_dropout=0.05,
+    target_modules=r".*language_model.*\.(q_proj|k_proj|v_proj|o_proj|in_proj|out_proj|w1|w2|w3)",  # LM attention, convolutions, and MLP
+    task_type="CAUSAL_LM",
+)
+```
+
+With `assistant_only_loss=True`, `SFTTrainer` computes the loss on the assistant message only, which the chat template marks with `{% generation %}`: the model learns to write the reasoning and the JSON, not to reproduce the system prompt.
+
+```python
+from trl import SFTConfig, SFTTrainer
+
+# Set the configuration for SFT
+sft_config = SFTConfig(
+    output_dir="./vision-sft-model",
+    num_train_epochs=1,             # usually between 1 and 3 for SFT
+    per_device_train_batch_size=4,
+    gradient_accumulation_steps=4,  # effective batch size of 16
+    gradient_checkpointing=True,    # saves memory on the long image sequences
+    learning_rate=2e-4,
+    lr_scheduler_type="cosine",
+    warmup_steps=0.05,              # fraction of the total steps
+    max_length=None,                # never cut a conversation, so vision tokens stay whole
+    assistant_only_loss=True,
+    logging_steps=10,
+    save_strategy="no",
+    bf16=use_bf16,
+    fp16=not use_bf16,              # float16 if no bfloat16 support
+    report_to="none",
+)
+
+# Define the trainer
+trainer = SFTTrainer(
+    model=model,
+    args=sft_config,
+    train_dataset=train_dataset,
+    processing_class=processor,
+    peft_config=peft_config,
+)
+
+trainer.model.print_trainable_parameters()
+```
+
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/training_args.py:1541: FutureWarning: `gradient_checkpointing` is deprecated and will be removed in v6. Use `activation_checkpointing` instead.
+  warnings.warn(f"`{old}` is deprecated and will be removed in v6. Use `{new}` instead.", FutureWarning)
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+[RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
+trainable params: 16,105,472 || all params: 1,934,287,360 || trainable%: 0.8326
+```
+{/* OUTPUT:end */}
+
+### Step 5: Train the vision model with SFT
+
+Launch training:
+
+```python
+trainer.train()
+```
+
+{/* OUTPUT:start */}
+```text Output
+[49/49 05:51, Epoch 1/1]
+Step  Training Loss
+10    0.340500
+20    0.068881
+30    0.055547
+40    0.058047
+TrainOutput(global_step=49, training_loss=0.11428217741907859, metrics={'train_runtime': 361.7447, 'train_samples_per_second': 2.129, 'train_steps_per_second': 0.135, 'total_flos': 1.543683956226048e+16, 'train_loss': 0.11428217741907859, 'entropy': 0.046945802133643265, 'mean_token_accuracy': 0.9885042887745481, 'num_tokens': 1190996.0, 'epoch': 1.0})
+```
+{/* OUTPUT:end */}
+
+Then check the peak GPU memory the training used:
+
+```python
+print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Peak GPU memory: 15.3 GB
+```
+{/* OUTPUT:end */}
+
+### Step 6: Evaluate the fine-tuned model
+
+Run the same evaluation on the fine-tuned model.
+
+```python
+finetuned = evaluate(trainer.model, batch_size=32)
+show(baseline, "Before training")
+show(finetuned, "After training")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Before training: valid JSON 93.8% | field accuracy 55.6% | exact match 3.1% | 2078 output tokens
+After training: valid JSON 100.0% | field accuracy 87.7% | exact match 36.5% | 208 output tokens
+```
+{/* OUTPUT:end */}
+
+To see what changed, run the original model and the fine-tuned model on the same test receipts. With LoRA, you don't need to load the original model again: `disable_adapter()` temporarily turns the adapter off. For each field, the code prints the gold value and both extractions, each marked ✅ or ❌.
+
+```python
+from IPython.display import display
+
+def cell(fields, path, gold_fields):
+    if fields is None:
+        return "❌ invalid JSON"
+    if path not in fields:
+        return "❌ (missing)"
+    mark = "✅" if path in gold_fields and same(fields[path], gold_fields[path]) else "❌"
+    return f"{mark} {json.dumps(fields[path], ensure_ascii=False)}"
+
+trainer.model.eval()
+for example in dataset["test"].select([3, 17, 42]):
+    with trainer.model.disable_adapter():
+        (original_text,), _ = generate(trainer.model, [example["image"]])
+    (finetuned_text,), _ = generate(trainer.model, [example["image"]])
+    gold_fields = flatten(to_schema(json.loads(example["ground_truth"])["gt_parse"]))
+    original, finetuned_extraction = parse_json(answer(original_text) or ""), parse_json(answer(finetuned_text) or "")
+    original_fields = flatten(original) if original is not None else None
+    finetuned_fields = flatten(finetuned_extraction) if finetuned_extraction is not None else None
+    display(example["image"].resize((example["image"].width * 400 // example["image"].height, 400)))
+    print(f"🧠 Fine-tuned reasoning:\n{finetuned_text.split('</think>')[0][:600]}\n")
+    print(f"{'field':<20} {'gold':<24} {'original':<30} {'fine-tuned'}")
+    for path, gold_value in gold_fields.items():
+        print(f"{path[:19]:<20} {json.dumps(gold_value, ensure_ascii=False)[:23]:<24} {cell(original_fields, path, gold_fields)[:29]:<30} {cell(finetuned_fields, path, gold_fields)[:36]}")
+```
+
+{/* OUTPUT:start */}
+<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-2.png" alt="Output"></img>
+
+```text Output
+🧠 Fine-tuned reasoning:
+The receipt reads, line by line:
+1X @11000 11,000
+DONAT GULA 1.00xITEMs
+SUBTOTAL 11,000
+TOTAL 11,000
+CASH 11,000
+
+Now I fill the schema from these lines.
+
+field                gold                     original                       fine-tuned
+items[0].name        "DONAT GULA"             ✅ "DONAT GULA"                 ✅ "DONAT GULA"
+items[0].quantity    "1X"                     ✅ "1X"                         ✅ "1X"
+items[0].price       "11,000"                 ✅ "11,000"                     ✅ "11,000"
+subtotal             "11,000"                 ✅ "11,000"                     ✅ "11,000"
+discount             null                     ❌ (missing)                    ✅ null
+service              null                     ❌ (missing)                    ✅ null
+tax                  null                     ❌ (missing)                    ✅ null
+total                "11,000"                 ✅ "11,000"                     ✅ "11,000"
+cash                 "11,000"                 ✅ "11,000"                     ✅ "11,000"
+change               null                     ❌ (missing)                    ✅ null
+card                 null                     ❌ (missing)                    ✅ null
+```
+
+<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-3.png" alt="Output"></img>
+
+```text Output
+🧠 Fine-tuned reasoning:
+The receipt reads, line by line:
+Propolis Cair 1 156000
+156000
+Sub Total 158000
+Tunai 156000
+Kembalian Rp. 0
+
+Now I fill the schema from these lines.
+
+field                gold                     original                       fine-tuned
+items[0].name        "Propolis Cair"          ❌ "Propolis Cair 1"            ❌ "Propolis Cair 1"
+items[0].quantity    "1"                      ❌ "156000"                     ❌ "156000"
+items[0].price       "156000"                 ✅ "156000"                     ✅ "156000"
+subtotal             null                     ❌ "158000"                     ❌ "158000"
+discount             null                     ❌ (missing)                    ✅ null
+service              null                     ❌ (missing)                    ✅ null
+tax                  null                     ❌ (missing)                    ✅ null
+total                "156000"                 ❌ (missing)                    ✅ "156000"
+cash                 "156000"                 ❌ (missing)                    ✅ "156000"
+change               "Rp. 0"                  ❌ (missing)                    ✅ "Rp. 0"
+card                 null                     ❌ (missing)                    ✅ null
+```
+
+<img src="/images/lfm/fine-tuning/outputs/vision-sft/vision-sft-4.png" alt="Output"></img>
+
+```text Output
+🧠 Fine-tuned reasoning:
+The receipt reads, line by line:
+6 Pcs Cheese Tart 165000.00
+Box of 6
+PP Carrier
+Subtotal: Rp165000.00
+Total Tax Included: Rp15000.00
+Total: Rp165000.00
+Customer Paid Cash: Rp200000.00
+Customer Change: Rp35000.00
+
+Now I fill the schema from these lines.
+
+field                gold                     original                       fine-tuned
+items[0].name        "Cheese Tart"            ✅ "Cheese Tart"                ✅ "Cheese Tart"
+items[0].quantity    "6"                      ✅ "6"                          ❌ "6 Pcs"
+items[0].price       "165000.00"              ✅ "165000.00"                  ✅ "165000.00"
+subtotal             "Rp 165000.00"           ✅ "Rp165000.00"                ✅ "Rp165000.00"
+discount             null                     ✅ null                         ✅ null
+service              null                     ❌ (missing)                    ✅ null
+tax                  "Rp 15000.00"            ✅ "Rp15000.00"                 ✅ "Rp15000.00"
+total                "Rp 165000.00"           ✅ "Rp165000.00"                ✅ "Rp165000.00"
+cash                 "Rp 200000.00"           ❌ (missing)                    ✅ "Rp200000.00"
+change               "Rp 35000.00"            ✅ "Rp35000.00"                 ✅ "Rp35000.00"
+card                 null                     ❌ (missing)                    ✅ null
+```
+{/* OUTPUT:end */}
+
+And the summary over all the test receipts:
+
+```python
+print(f"{'':<16}{'original':>10}{'fine-tuned':>12}")
+for metric in ["valid_json", "field_accuracy", "exact_match"]:
+    print(f"{metric:<16}{baseline[metric]:>10.1%}{finetuned[metric]:>12.1%}")
+print(f"{'output tokens':<16}{baseline['tokens']:>10.0f}{finetuned['tokens']:>12.0f}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+                  original  fine-tuned
+valid_json           93.8%      100.0%
+field_accuracy       55.6%       87.7%
+exact_match           3.1%       36.5%
+output tokens         2078         208
+```
+{/* OUTPUT:end */}
+
+### Step 7: Save and merge the model
+
+Save the LoRA adapter, then merge it into the base weights.
+
+```python
+trainer.save_model("./vision-sft-model-lora")
+
+output_dir = "./vision-sft-model-merged"
+merged_model = trainer.model.merge_and_unload()
+merged_model.save_pretrained(output_dir)
+processor.save_pretrained(output_dir)
+print(f"Merged model saved to: {output_dir}")
+
+# To push the merged model to the Hugging Face Hub, log in and uncomment:
+# from huggingface_hub import login
+# login()
+# merged_model.push_to_hub("your-username/vision-sft-model")
+# processor.push_to_hub("your-username/vision-sft-model")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Merged model saved to: ./vision-sft-model-merged
+```
+{/* OUTPUT:end */}
+
+To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [deploy it](/deployment/overview) with llama.cpp, MLX, or vLLM.
+
+## Next steps
+
+- **Your own documents**: write a schema and label photos for it. Include photos where fields are missing, so the model learns to return `null` instead of guessing.
+- **Your own reasoning**: if your labels have no line-by-line text, generate reasoning with the original model, and keep only the conversations whose answer matches your labels.
+- **Constrained decoding**: at inference, a JSON-schema grammar (supported by llama.cpp and vLLM) guarantees valid JSON on top of the fine-tuned accuracy.
+
+<CardGroup cols={2}>
+
+<Card title="Vision: Reinforcement learning" icon="check-double" iconType="light" href="/lfm/fine-tuning/model-type/vision-rlvr">
+  Refine image answers with rewards you can check in code.
+</Card>
+
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
+  Choose a supported runtime and prepare the model for deployment.
+</Card>
+
+</CardGroup>

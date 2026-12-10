@@ -1,0 +1,565 @@
+---
+title: "Supervised fine-tuning (SFT) for omni models: spoken image Q&A"
+sidebarTitle: "Omni: Spoken image Q&A"
+description: "Fine-tune LFM omni models on images and speech with supervised fine-tuning (SFT): build a multimodal visual question answering (VQA) dataset with spoken questions, train a LoRA adapter with Transformers, evaluate it, and export it."
+---
+
+{/* Converted from finetuning/notebooks/lfm3_omni_vqa_sft_with_transformers.ipynb in Liquid4All/cookbook by scripts/convertNotebooks.ts. Edited by hand since; sync changes back to the notebook. */}
+
+<div className="colab-link">
+  <a href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_omni_vqa_sft_with_transformers.ipynb" target="_blank">
+    <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab"></img>
+  </a>
+</div>
+
+**Supervised fine-tuning (SFT)** of an omni model teaches it a multimodal task from examples that combine images, speech, and text with the answers you want. **Use SFT on an omni model when** your app takes more than one kind of input at once, such as a photo and a spoken question, and you want the answers in a fixed format. For how SFT works, see [Supervised fine-tuning](/lfm/fine-tuning/techniques/sft).
+
+Compared with SFT on a text model, each training example holds an image and a spoken question, the processor turns both into tokens next to the text, and the training leaves the vision and audio encoders frozen and adapts only the language model.
+
+## Fine-tune LFM3-Omni with SFT
+
+This guide trains an omni model to answer spoken questions about medical images, a visual question answering (VQA) task: a clinician looks at a CT, MRI, X-ray, or other scan, asks a question out loud, and the model picks the right option. The written questions come from a medical VQA dataset, and the model's own text-to-speech turns them into spoken questions.
+
+The guide trains the language model with the Transformers `Trainer` and LoRA, with the vision and audio encoders frozen, and measures multiple-choice accuracy on 200 held-out questions before and after training.
+
+### Prerequisites
+
+- **GPU runtime**: in Colab, select a GPU in **Runtime** > **Change runtime type**. An A100 is recommended; the GPU needs bfloat16 support.
+- **Hugging Face account (optional)**: only needed to push the fine-tuned model to the Hugging Face Hub in Step 7.
+
+### Installation & Setup
+
+Install the libraries. Omni models need the Transformers version pinned below.
+
+```python
+%pip install -qqq "transformers==5.24.1" "peft==0.21.2" "accelerate==1.15.0" "datasets==5.1.0" "torchao==0.18.0" "huggingface-hub==2.3.0" "tokenizers==0.23.3" "safetensors==0.8.0"
+%pip install -qqq "pillow==13.0.0" "librosa==1.0.1" "soundfile==0.14.0"
+```
+
+```python
+import torch
+import transformers
+import peft
+
+print(f"PyTorch version: {torch.__version__}")
+print(f"Transformers version: {transformers.__version__}")
+print(f"PEFT version: {peft.__version__}")
+```
+
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+PyTorch version: 2.15.0+cu132
+Transformers version: 5.24.1
+PEFT version: 0.21.2
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
+### Step 1: Load the omni model and processor
+
+Load the model and its processor. The processor turns images and audio into tokens, and its audio tokenizer (`codec`) turns the speech the model generates back into a waveform.
+
+```python
+from transformers import AutoModelForMultimodalLM, AutoProcessor
+
+model_id = "LiquidAI/LFM3-Omni-2B"
+
+# Load the model and processor
+model = AutoModelForMultimodalLM.from_pretrained(
+    model_id,
+    dtype=torch.bfloat16,
+    device_map="cuda",  # load the weights onto the GPU
+    trust_remote_code=True,  # Omni support requires custom code
+)
+
+processor = AutoProcessor.from_pretrained(
+    model_id,
+    trust_remote_code=True,  # Omni support requires custom code
+)
+codec = processor.audio_tokenizer.to(model.device)
+
+print(f"Parameters: {model.num_parameters():,}")
+```
+
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
+- configuration_lfm3.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
+- configuration_lfm3_vl.py
+- configuration_lfm3.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
+- configuration_lfm3_omni.py
+- configuration_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
+- lfm3_conv.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
+- modeling_lfm3.py
+- lfm3_conv.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
+- modeling_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
+- modeling_lfm3_omni.py
+- modeling_lfm3.py
+- modeling_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3VlModel.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3_vl.py.
+[ERROR] `past_key_values` is part of Lfm3VlForConditionalGeneration.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3_vl.py.
+[ERROR] `past_key_values` is part of Lfm3OmniModel.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3_omni.py.
+[ERROR] `past_key_values` is part of Lfm3OmniForConditionalGeneration.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3_omni.py.
+[transformers] The following generation flags are not valid and may be ignored: ['temperature', 'top_k']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
+- configuration_liquid_codec.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
+- modeling_liquid_codec.py
+- configuration_liquid_codec.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
+- processing_lfm3_omni.py
+- modeling_liquid_codec.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
+- image_processing_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
+- feature_extraction_lfm3_omni.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Omni-2B:
+- video_processing_lfm3_vl.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+Parameters: 2,166,928,384
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
+### Step 2: Prepare and format the image and audio dataset for SFT
+
+Load the [simwit/omni-med-vqa-mini](https://huggingface.co/datasets/simwit/omni-med-vqa-mini) dataset, with 1,800 training examples of medical images and multiple-choice questions about them. The images are CT, MRI, X-ray, ultrasound, dermoscopy, fundus, microscopy, and OCT scans. Each sample has an image, a question, up to four options, and the letter of the correct one. The dataset has a single split of 2,000 samples, and the code holds out 200 of them for evaluation.
+
+For more information on dataset formatting, refer to the [Dataset guide](/lfm/fine-tuning/datasets).
+
+Load the dataset and hold out 200 samples for evaluation:
+
+```python
+from datasets import load_dataset
+
+dataset_id = "simwit/omni-med-vqa-mini"
+raw_ds = load_dataset(dataset_id, split="test").shuffle(seed=42)
+split = raw_ds.train_test_split(test_size=200, seed=42)
+train_raw, eval_raw = split["train"], split["test"]
+print(f"Train samples: {len(train_raw)}")
+print(f"Eval samples: {len(eval_raw)}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Train samples: 1800
+Eval samples: 200
+```
+{/* OUTPUT:end */}
+
+Look at one training example:
+
+```python
+from IPython.display import display
+
+sample = train_raw[0]
+display(sample["image"].convert("RGB").resize((224, 224)))
+print(f"[{sample['modality']}] {sample['input']}\nAnswer: {sample['label']}")
+```
+
+{/* OUTPUT:start */}
+<img src="/images/lfm/fine-tuning/outputs/omni-image-qa/omni-image-qa-1.png" alt="Output"></img>
+
+```text Output
+[MR (Mag-netic Resonance Imaging)] The Question is: What attribute can be observed in this image?
+The candidate Options are:
+(A) Muscle strain
+(B) Arthritis
+(C) Tendonitis
+(D) Flexor pathology
+Answer: D
+```
+{/* OUTPUT:end */}
+
+**Turn the questions into speech.** The dataset only has written questions, so the model reads them aloud with its own text-to-speech, alternating a female and a male voice, with the speech settings recommended in the model card. Many questions repeat (1,146 unique questions for 2,000 samples), so the code synthesizes each one once. This takes about 50 minutes on an A100. Speech generation samples, so the code fixes the random seed to get the same voices on every run.
+
+```python
+import librosa
+from IPython.display import Audio
+from tqdm.auto import tqdm
+
+
+@torch.inference_mode()
+def speak(text, voice):
+    inputs = processor.apply_chat_template(
+        [
+            {"role": "system", "content": f"Read this with a {voice} voice in American English."},
+            {"role": "user", "content": text},
+        ],
+        add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt",
+    ).to(model.device)
+    output = model.generate(**inputs, max_new_tokens=400, generation_mode="audio", audio_temperature=0.4, audio_repetition_penalty=1.2, audio_repetition_window=64)
+    wav = codec.decode(output.audio_codes[:1, :, : output.audio_lengths[0]]).audio_values[0].float().cpu().numpy().squeeze()
+    return librosa.resample(wav, orig_sr=24_000, target_sr=16_000)  # the audio encoder reads 16 kHz
+
+
+torch.manual_seed(0)
+questions = sorted(set(train_raw["question"]) | set(eval_raw["question"]))
+spoken = {q: speak(q, "female" if i % 2 else "male") for i, q in enumerate(tqdm(questions, desc="Synthesizing questions"))}
+
+print(f"{len(spoken)} spoken questions, e.g. {sample['question']!r}")
+display(Audio(spoken[sample["question"]], rate=16_000))
+```
+
+{/* OUTPUT:start */}
+```text Output
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+1146 spoken questions, e.g. 'What attribute can be observed in this image?'
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/omni-image-qa/omni-image-qa-2.wav"></video>
+{/* OUTPUT:end */}
+
+**Format the conversations.** The image and the spoken question go in the user turn, followed by the written options. The target is the option letter.
+
+Convert each example to a conversation, which the processor's chat template renders:
+
+```json
+[
+  {"role": "system", "content": "<system prompt>"},
+  {"role": "user", "content": [
+    {"type": "image", "image": "<PIL.Image in RGB>"},
+    {"type": "audio", "audio": "<spoken question, 16 kHz mono waveform>"},
+    {"type": "text", "text": "Options:\n(A) <option>\n...\nAnswer with the letter of the correct option."}
+  ]},
+  {"role": "assistant", "content": "<option letter>"}
+]
+```
+
+```python
+SYSTEM_PROMPT = "Answer questions about the provided image. Base every answer only on what can be seen. Respond with text."
+
+
+def format_sample(sample, with_answer=True):
+    options = "\n".join(f"({k}) {sample['option_' + k]}" for k in "ABCD" if sample["option_" + k])
+    conversation = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": [
+            {"type": "image", "image": sample["image"].convert("RGB")},
+            {"type": "audio", "audio": spoken[sample["question"]]},
+            {"type": "text", "text": f"Options:\n{options}\nAnswer with the letter of the correct option."},
+        ]},
+    ]
+    if with_answer:
+        conversation.append({"role": "assistant", "content": sample["label"]})
+    return conversation
+
+
+train_dataset = [format_sample(s) for s in train_raw]
+print(processor.apply_chat_template(train_dataset[0], tokenize=False))
+```
+
+{/* OUTPUT:start */}
+```text Output
+<|startoftext|><|im_start|>system
+Answer questions about the provided image. Base every answer only on what can be seen. Respond with text.<|im_end|>
+<|im_start|>user
+<|vision_start|><|image|><|vision_end|><|vision_start|><|audio|><|vision_end|>Options:
+(A) Muscle strain
+(B) Arthritis
+(C) Tendonitis
+(D) Flexor pathology
+Answer with the letter of the correct option.<|im_end|>
+<|im_start|>assistant
+<think></think>D<|im_end|>
+```
+{/* OUTPUT:end */}
+
+**Mask everything but the answer.** The processor renders a batch of conversations, loads the images and audio, and expands each `<|image|>` and `<|audio|>` placeholder to its embeddings. Training only uses the answer: the collate function masks every token up to and including the assistant header (`<|im_start|>assistant\n<think></think>`) with `-100`.
+
+```python
+ASSISTANT_HEADER = processor.tokenizer("<|im_start|>assistant\n<think></think>", add_special_tokens=False)["input_ids"]
+
+
+def answer_start(ids):
+    """Position of the first answer token, after the last header."""
+    n = len(ASSISTANT_HEADER)
+    return max(i for i in range(len(ids) - n + 1) if ids[i:i + n] == ASSISTANT_HEADER) + n
+
+
+def collate_fn(conversations):
+    batch = processor.apply_chat_template(conversations, tokenize=True, return_dict=True, return_tensors="pt", processor_kwargs={"padding": True})
+    labels = torch.full_like(batch["input_ids"], -100)
+    for i, ids in enumerate(batch["input_ids"].tolist()):
+        start = answer_start(ids)
+        labels[i, start:] = batch["input_ids"][i, start:]
+    labels[batch["attention_mask"] == 0] = -100
+    batch["labels"] = labels
+    return batch
+
+
+batch = collate_fn(train_dataset[:2])
+print({k: tuple(v.shape) for k, v in batch.items()})
+print("Supervised tokens:", [processor.tokenizer.decode(ids[lab != -100]) for ids, lab in zip(batch["input_ids"], batch["labels"])])
+```
+
+{/* OUTPUT:start */}
+```text Output
+{'input_ids': (2, 412), 'attention_mask': (2, 412), 'pixel_values': (1456, 1536), 'image_grid_thw': (2, 3), 'input_features': (2, 128, 319), 'feature_attention_mask': (2, 319), 'labels': (2, 412)}
+Supervised tokens: ['D<|im_end|>\n', 'C<|im_end|>\n']
+```
+{/* OUTPUT:end */}
+
+### Step 3: Evaluate the base model
+
+Before training, evaluate how well the model answers the spoken questions. Generate an answer for each of the 200 held-out samples with greedy decoding, as the model card recommends for text output, and count how often the predicted letter is right. The code also prints the first three predictions.
+
+```python
+import re
+
+
+@torch.inference_mode()
+def evaluate(model, show=3):
+    correct = 0
+    for k, sample in enumerate(tqdm(eval_raw, desc="Evaluating")):
+        inputs = processor.apply_chat_template(
+            format_sample(sample, with_answer=False),
+            add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt",
+        ).to(model.device)
+        output = model.generate(**inputs, max_new_tokens=16, generation_mode="text", do_sample=False)
+        prediction = processor.decode(output.sequences[0, inputs["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+        match = re.search(r"\b([ABCD])\b", prediction)
+        correct += int(bool(match) and match.group(1) == sample["label"])
+        if k < show:
+            print(f"   {sample['question']!r} → {prediction!r} (answer {sample['label']})")
+    return correct / len(eval_raw)
+
+
+accuracy_before = evaluate(model)
+print(f"Accuracy before fine-tuning: {accuracy_before:.1%}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3_omni.py:426: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  attention_mask = create_sliding_window_causal_mask(
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+   'What abnormality is present in this image?' → '(D) COVID-19 negative' (answer D)
+   'Which imaging technique was employed to produce this image?' → '(D)' (answer D)
+   'In this image, what specific abnormality is observed?' → 'A' (answer A)
+Accuracy before fine-tuning: 61.0%
+```
+{/* OUTPUT:end */}
+
+### Step 4: Configure the trainer for SFT
+
+In the language model, adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`). The code selects the language model's layers with a regular expression, so the vision and audio encoders stay frozen.
+
+Configure the LoRA adapter, then set up the Transformers `Trainer` for the spoken medical VQA dataset.
+
+```python
+from peft import LoraConfig
+
+peft_config = LoraConfig(
+    r=16,
+    lora_alpha=32,
+    lora_dropout=0.05,
+    bias="none",
+    target_modules=r"model\.language_model\..*\.(q_proj|k_proj|v_proj|o_proj|in_proj|out_proj|w1|w2|w3)",  # LM attention, convolutions, and MLP
+    task_type="CAUSAL_LM",
+)
+```
+
+Unlike `SFTTrainer`, the `Trainer` doesn't mask the prompt: the collate function from Step 2 does, so the loss covers the option letter only.
+
+```python
+from peft import get_peft_model
+from transformers import Trainer, TrainingArguments
+
+# Set the configuration for SFT
+training_args = TrainingArguments(
+    output_dir="./omni-qa-model",
+    num_train_epochs=1,             # usually between 1 and 3 for SFT
+    per_device_train_batch_size=2,  # images run at native resolution: keep this small
+    gradient_accumulation_steps=8,  # effective batch size of 16
+    learning_rate=2e-4,
+    lr_scheduler_type="cosine",
+    warmup_steps=10,
+    weight_decay=0.01,
+    logging_steps=10,
+    save_strategy="no",
+    bf16=True,
+    remove_unused_columns=False,    # collate_fn needs the raw conversations
+    report_to="none",
+)
+
+# Add the LoRA adapter to the model
+model = get_peft_model(model, peft_config)
+
+# Define the trainer
+trainer = Trainer(
+    model=model,
+    args=training_args,
+    train_dataset=train_dataset,
+    data_collator=collate_fn,
+)
+
+trainer.model.print_trainable_parameters()
+```
+
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+[RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
+trainable params: 16,105,472 || all params: 2,183,033,856 || trainable%: 0.7378
+```
+{/* OUTPUT:end */}
+
+### Step 5: Train the omni model with SFT
+
+Launch training:
+
+```python
+trainer.train()
+```
+
+{/* OUTPUT:start */}
+```text Output
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3_omni.py:426: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  attention_mask = create_sliding_window_causal_mask(
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Omni_hyphen_2B/c01718a568e53ae936e6b5e1ff5ab2de7d7f388b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[113/113 04:58, Epoch 1/1]
+Step  Training Loss
+10    0.595720
+20    0.090606
+30    0.082537
+40    0.095624
+50    0.039411
+60    0.095836
+70    0.082559
+80    0.037641
+90    0.031108
+100   0.055442
+110   0.041266
+TrainOutput(global_step=113, training_loss=0.11075507598904381, metrics={'train_runtime': 301.4246, 'train_samples_per_second': 5.972, 'train_steps_per_second': 0.375, 'total_flos': 1.4545519439228928e+16, 'train_loss': 0.11075507598904381, 'epoch': 1.0})
+```
+{/* OUTPUT:end */}
+
+Then check the peak GPU memory the training used:
+
+```python
+print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Peak GPU memory: 41.7 GB
+```
+{/* OUTPUT:end */}
+
+### Step 6: Evaluate the fine-tuned model
+
+Run the same evaluation on the fine-tuned model.
+
+```python
+model.eval()
+accuracy_after = evaluate(model)
+print(f"Accuracy before: {accuracy_before:.1%}")
+print(f"Accuracy after:  {accuracy_after:.1%}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+   'What abnormality is present in this image?' → 'D' (answer D)
+   'Which imaging technique was employed to produce this image?' → 'D' (answer D)
+   'In this image, what specific abnormality is observed?' → 'A' (answer A)
+Accuracy before: 61.0%
+Accuracy after:  94.0%
+```
+{/* OUTPUT:end */}
+
+### Step 7: Save and merge the model
+
+Save the LoRA adapter, then merge it into the base weights.
+
+```python
+model.save_pretrained("./omni-qa-model-lora")
+
+output_dir = "./omni-qa-model-merged"
+merged_model = model.merge_and_unload()
+merged_model.save_pretrained(output_dir)
+processor.save_pretrained(output_dir)
+print(f"Merged model saved to: {output_dir}")
+
+# To push the merged model to the Hugging Face Hub, log in and uncomment:
+# from huggingface_hub import login
+# login()
+# merged_model.push_to_hub("your-username/omni-qa-model")
+# processor.push_to_hub("your-username/omni-qa-model")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Merged model saved to: ./omni-qa-model-merged
+```
+{/* OUTPUT:end */}
+
+To run the fine-tuned model, load the merged folder with `from_pretrained` and `trust_remote_code=True` like the original model, or [export and deploy it](/lfm/fine-tuning/overview#step-4-export-and-deploy).
+
+## Next steps
+
+- **Real recordings**: synthetic questions are a quick way to bootstrap. Mix in recordings from your users' microphones for robustness to accents and noise.
+- **Spoken answers**: to train the model to answer in speech, put the answer audio in the assistant turn.
+
+<CardGroup cols={2}>
+
+<Card title="Omni: Voice commands" icon="microphone" iconType="light" href="/lfm/fine-tuning/model-type/omni-voice-commands">
+  Map spoken commands to function calls.
+</Card>
+
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
+  Choose a supported runtime and prepare the model for deployment.
+</Card>
+
+</CardGroup>

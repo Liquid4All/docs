@@ -13,6 +13,8 @@ Liquid may save prompts and outputs and use them to improve our models and servi
 
 For endpoints identified as zero data retention (ZDR), we use request content, including prompts, system instructions, files, and responses, only to process and return the requested response. Other than temporary in-memory processing required to complete the request, we don't log, store, cache, or otherwise retain request content. Any temporary processing data is deleted when the request is complete. We don't use request content to train, fine-tune, evaluate, benchmark, or improve our models or services.
 
+All of our paid model endpoints are ZDR by default. To see which models are ZDR, log in to the Liquid Console and open the [Models tab](https://console.liquid.ai/dashboard/models).
+
 ## Usage information
 
 For all endpoints, we may keep basic usage information, such as token counts, latency, errors, and billing data, but not information that can reconstruct a request or response.

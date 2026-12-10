@@ -1,0 +1,721 @@
+---
+title: "Supervised fine-tuning (SFT) for audio models: new voice"
+sidebarTitle: "Audio: TTS (new voice)"
+description: "Fine-tune LFM audio models for text-to-speech (TTS) with supervised fine-tuning (SFT): teach a custom voice from recordings, train a LoRA adapter with Transformers, evaluate it, and export it."
+---
+
+{/* Converted from finetuning/notebooks/lfm3_audio_tts_sft_with_transformers.ipynb in Liquid4All/cookbook by scripts/convertNotebooks.ts. Edited by hand since; sync changes back to the notebook. */}
+
+<div className="colab-link">
+  <a href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_audio_tts_sft_with_transformers.ipynb" target="_blank">
+    <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab"></img>
+  </a>
+</div>
+
+**Supervised fine-tuning (SFT)** of an audio model teaches it a speech task from examples of prompts and the speech you want. **Use SFT on an audio model when** you want text-to-speech (TTS) in a custom voice: a consistent speaker, a brand voice, or several named voices the model picks from the prompt. For how SFT works, see [Supervised fine-tuning](/lfm/fine-tuning/techniques/sft).
+
+Compared with SFT on a text model, the model generates speech itself: alongside the text, it predicts the codes of each short frame of audio. Training therefore has two losses at once, the usual next-token loss on the text and an audio loss on the speech frames, and the prompt gets no loss.
+
+<div className="ft-tokens ft-tokens-stack" role="img" aria-label="A text-to-speech training example: the prompt tokens get no loss, the speech frames get an audio loss, and the end-of-turn token gets a next-token loss">
+  <div className="ft-tokens-group">
+    <div className="ft-tokens-row">
+      <span className="ft-token ft-token-masked">System prompt</span>
+      <span className="ft-token ft-token-masked">Linda's voice</span>
+      <span className="ft-token ft-token-masked">Text to read</span>
+    </div>
+    <span className="ft-tokens-label">Prompt: no loss</span>
+  </div>
+  <div className="ft-tokens-group">
+    <div className="ft-tokens-row">
+      <span className="ft-token ft-token-loss">Frame 1</span>
+      <span className="ft-token ft-token-loss">Frame 2</span>
+      <span className="ft-token ft-token-loss">Frame 3</span>
+      <span className="ft-token ft-token-loss">…</span>
+      <span className="ft-token ft-token-loss">End of speech</span>
+    </div>
+    <span className="ft-tokens-label">Speech frames: audio loss</span>
+  </div>
+  <div className="ft-tokens-group">
+    <div className="ft-tokens-row">
+      <span className="ft-token ft-token-loss">End of turn</span>
+    </div>
+    <span className="ft-tokens-label">Text: next-token loss</span>
+  </div>
+</div>
+
+## Fine-tune LFM3-Audio with SFT
+
+This guide trains an audio model to speak with a new, consistent voice when the system prompt asks for "Linda's voice", a voice it has never heard of. It trains on recordings of a single speaker with the Transformers `Trainer` and LoRA, on the language model and the audio decoder. Before and after training, it plays the same sentences, checks that the speech is still intelligible, and measures how close the voice is to the target speaker.
+
+### Prerequisites
+
+- **GPU runtime**: in Colab, select a GPU in **Runtime** > **Change runtime type**. An A100 is recommended; the GPU needs bfloat16 support.
+- **Hugging Face account (optional)**: only needed to push the fine-tuned model to the Hugging Face Hub in Step 7.
+
+### Installation & Setup
+
+Install the libraries. Transformers support for LFM3 audio models is still in review, so this guide pins the version it was tested with and loads the model code from the model repository.
+
+```python
+%pip install -qqq "transformers==5.24.1" "peft==0.21.2" "accelerate==1.15.0" "datasets==5.1.0" "torchao==0.18.0" "huggingface-hub==2.3.0" "tokenizers==0.23.3" "safetensors==0.8.0"
+%pip install -qqq "librosa==1.0.1" "soundfile==0.14.0" "speechbrain==1.1.2"
+```
+
+```python
+import torch
+import transformers
+import peft
+
+print(f"PyTorch version: {torch.__version__}")
+print(f"Transformers version: {transformers.__version__}")
+print(f"PEFT version: {peft.__version__}")
+```
+
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+PyTorch version: 2.15.0+cu132
+Transformers version: 5.24.1
+PEFT version: 0.21.2
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
+### Step 1: Load the audio model and processor
+
+Load the model and its processor. The processor also holds the audio codec, which converts between 24 kHz waveforms and the discrete speech codes the model reads and writes. The code moves the codec to the GPU.
+
+```python
+from transformers import AutoModelForMultimodalLM, AutoProcessor
+
+model_id = "LiquidAI/LFM3-Audio-2B"
+device = "cuda"
+
+# Load the model and processor
+model = AutoModelForMultimodalLM.from_pretrained(
+    model_id,
+    dtype=torch.bfloat16,
+    device_map="cuda",  # load the weights onto the GPU
+    trust_remote_code=True,  # Audio support requires custom code
+)
+
+processor = AutoProcessor.from_pretrained(
+    model_id,
+    trust_remote_code=True,  # Audio support requires custom code
+)
+codec = processor.audio_tokenizer.to(device)
+tokenizer = processor.tokenizer
+
+print(f"Parameters: {model.num_parameters():,}")
+```
+
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Audio-2B:
+- configuration_lfm3.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Audio-2B:
+- configuration_lfm3_audio.py
+- configuration_lfm3.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Audio-2B:
+- lfm3_conv.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Audio-2B:
+- modeling_lfm3.py
+- lfm3_conv.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Audio-2B:
+- modeling_lfm3_audio.py
+- modeling_lfm3.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Audio_hyphen_2B/2d6c1f99c129b3ef07a8d168bc0ff08e2bdb93f1/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Audio_hyphen_2B/2d6c1f99c129b3ef07a8d168bc0ff08e2bdb93f1/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3AudioModel.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Audio_hyphen_2B/2d6c1f99c129b3ef07a8d168bc0ff08e2bdb93f1/modeling_lfm3_audio.py.
+[ERROR] `past_key_values` is part of Lfm3AudioForConditionalGeneration.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Audio_hyphen_2B/2d6c1f99c129b3ef07a8d168bc0ff08e2bdb93f1/modeling_lfm3_audio.py.
+[transformers] The following generation flags are not valid and may be ignored: ['temperature', 'top_k']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Audio-2B:
+- configuration_liquid_codec.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Audio-2B:
+- modeling_liquid_codec.py
+- configuration_liquid_codec.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Audio-2B:
+- processing_lfm3_audio.py
+- modeling_liquid_codec.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+[transformers] A new version of the following files was downloaded from https://huggingface.co/LiquidAI/LFM3-Audio-2B:
+- feature_extraction_lfm3_audio.py
+. Make sure to double-check they do not contain any added malicious code. To avoid downloading new versions of the code file, you can pin a revision.
+Parameters: 1,977,548,032
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
+### Step 2: Prepare and format the speech dataset for SFT
+
+Load the [MikhailT/lj-speech](https://huggingface.co/datasets/MikhailT/lj-speech) dataset, with 1,200 training clips of a single speaker reading non-fiction books, each with its transcript. LJSpeech holds about 24 hours of these recordings. The code uses one of its 8 shards (about 1,600 clips, 3 hours): 1,200 clips for training and 20 for evaluation.
+
+The code keeps the audio as raw bytes (`decode=False`) and decodes it with `soundfile`.
+
+For more information on dataset formatting, refer to the [Dataset guide](/lfm/fine-tuning/datasets).
+
+Load one shard and draw the training and evaluation clips from it:
+
+```python
+import io
+import soundfile as sf
+from datasets import Audio as AudioFeature, load_dataset
+from IPython.display import Audio, display
+
+dataset_id = "MikhailT/lj-speech"
+N_TRAIN, N_EVAL = 1200, 20
+
+# verification_mode="no_checks": one shard doesn't match the "full" split in the dataset card
+raw_ds = load_dataset(dataset_id, data_files="data/full-00000-of-00008-*.parquet", split="train", verification_mode="no_checks")
+raw_ds = raw_ds.cast_column("audio", AudioFeature(decode=False)).shuffle(seed=0).select(range(N_TRAIN + N_EVAL))
+print(raw_ds)
+```
+
+{/* OUTPUT:start */}
+```text Output
+Generating train split: 0 examples [00:00, ? examples/s]
+Dataset({
+    features: ['file', 'spoken_text', 'normalized_text', 'audio'],
+    num_rows: 1220
+})
+```
+{/* OUTPUT:end */}
+
+Look at one training example, and listen to it:
+
+```python
+sample = raw_ds[0]
+waveform, sr = sf.read(io.BytesIO(sample["audio"]["bytes"]))
+print(f"\nSample: {sample['normalized_text']}")
+display(Audio(waveform, rate=sr))
+```
+
+{/* OUTPUT:start */}
+```text Output
+Sample: Quote, On the top of the jail, continues Neild, are a watch-house and a sentry-box, where two or more guards, with dogs and firearms,
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-1.wav"></video>
+{/* OUTPUT:end */}
+
+**Encode the recordings into speech codes.** The model learns to predict the codec codes of each recording, so the code encodes every clip once, up front, with `processor.encode_audio()`: 24 kHz mono in, an array of codes out, one row per 80 ms frame with 12 codes each. This takes a couple of minutes.
+
+Each encoded example then holds the transcript and its speech codes:
+
+```json
+{
+  "normalized_text": "<transcript of the recording>",
+  "codes": "<num_frames × 12 speech codes>"
+}
+```
+
+```python
+import librosa
+import numpy as np
+
+SR = 24_000  # the codec works at 24 kHz
+
+
+def encode(example):
+    wav, sr = sf.read(io.BytesIO(example["audio"]["bytes"]), dtype="float32")
+    wav = librosa.resample(wav, orig_sr=sr, target_sr=SR)
+    example["codes"] = processor.encode_audio(wav).tolist()
+    return example
+
+
+encoded_ds = raw_ds.map(encode, remove_columns=["audio"], desc="Encoding speech")
+train_dataset = encoded_ds.select(range(N_TRAIN))
+eval_dataset = encoded_ds.select(range(N_TRAIN, N_TRAIN + N_EVAL))
+
+print(f"Train samples: {len(train_dataset)}")
+print(f"Eval samples: {len(eval_dataset)}")
+print(f"Codes of the first clip: {np.array(train_dataset[0]['codes']).shape}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Parameter 'function'=<function encode at 0x2ad4b9e65800> of the transform datasets.arrow_dataset.Dataset._map_single couldn't be hashed properly, a random hash was used instead. Make sure your transforms and parameters are serializable with pickle or dill for the dataset fingerprinting and caching to work. If you reuse this transform, the caching mechanism will consider it to be different from the previous calls and recompute everything. This warning is only shown once. Subsequent hashing failures won't be shown.
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Audio_hyphen_2B/2d6c1f99c129b3ef07a8d168bc0ff08e2bdb93f1/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Audio_hyphen_2B/2d6c1f99c129b3ef07a8d168bc0ff08e2bdb93f1/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Audio_hyphen_2B/2d6c1f99c129b3ef07a8d168bc0ff08e2bdb93f1/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Audio_hyphen_2B/2d6c1f99c129b3ef07a8d168bc0ff08e2bdb93f1/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+Train samples: 1200
+Eval samples: 20
+Codes of the first clip: (123, 12)
+```
+{/* OUTPUT:end */}
+
+**Build the conversations.** Each training example is a TTS conversation whose assistant turn is the speech itself:
+
+```
+<|im_start|>system
+Perform TTS in American English using Linda's voice.<|im_end|>
+<|im_start|>user
+{text}<|im_end|>
+<|im_start|>assistant
+<|audio_start|><|audio_out|> × (num_frames + 1)<|im_end|>
+```
+
+Each `<|audio_out|>` placeholder stands for one speech frame, and the model replaces its embedding with the frame's codes (`audio_out_codes`). The extra last frame is an end-of-speech frame, after which the model switches back to text and closes the turn. The system prompt names the voice.
+
+The model takes two kinds of labels:
+
+- `labels` (text): `-100` everywhere except `<|im_end|>` and the newline after it, so the model learns to end the turn after speaking.
+- `audio_labels` (speech): the codes of every frame, one row per `<|audio_out|>` placeholder, in order across the batch.
+
+`<|audio_start|>` gets no loss, because generation prefills it. The plain `Trainer` doesn't apply the chat template, so the collate function does: it renders the prompt with the chat template, which adds the special tokens, and tokenizes it without adding them again.
+
+```python
+SYSTEM_PROMPT = "Perform TTS in American English using Linda's voice."
+AUDIO_OUT = processor.audio_out_token
+EOS_CODE = processor.audio_eos_code
+
+
+def create_collate_fn(system_prompt):
+    def collate_fn(examples):
+        input_ids, labels, codes = [], [], []
+        for example in examples:
+            prompt = processor.apply_chat_template(
+                [{"role": "system", "content": system_prompt}, {"role": "user", "content": example["normalized_text"]}],
+                add_generation_prompt=True, tokenize=False,
+            )
+            frames = torch.tensor(example["codes"])
+            frames = torch.cat([frames, torch.full((1, frames.shape[1]), EOS_CODE)])  # end-of-speech frame
+            prompt_ids = tokenizer(prompt, add_special_tokens=False)["input_ids"]
+            answer_ids = tokenizer("<|audio_start|>" + AUDIO_OUT * len(frames) + "<|im_end|>\n", add_special_tokens=False)["input_ids"]
+            answer_labels = [t if t != processor.audio_out_token_id else -100 for t in answer_ids]
+            answer_labels[0] = -100  # <|audio_start|> is prefilled at inference
+            input_ids.append(prompt_ids + answer_ids)
+            labels.append([-100] * len(prompt_ids) + answer_labels)
+            codes.append(frames)
+
+        max_len = max(len(ids) for ids in input_ids)
+
+        def pad(seq, value):
+            return seq + [value] * (max_len - len(seq))
+
+        batch = {
+            "input_ids": torch.tensor([pad(ids, tokenizer.pad_token_id) for ids in input_ids]),
+            "attention_mask": torch.tensor([pad([1] * len(ids), 0) for ids in input_ids]),
+            "labels": torch.tensor([pad(lab, -100) for lab in labels]),
+            "audio_out_codes": torch.cat(codes),
+        }
+        batch["audio_labels"] = batch["audio_out_codes"].clone()
+        return batch
+
+    return collate_fn
+
+
+collate_fn = create_collate_fn(SYSTEM_PROMPT)
+```
+
+Check one batch and the loss before training. The only text tokens with a loss are `<|im_end|>` and the newline after it, which the model already predicts well, so almost all the loss is on speech.
+
+```python
+batch = collate_fn([train_dataset[0], train_dataset[1]])
+print({k: tuple(v.shape) for k, v in batch.items()})
+
+with torch.no_grad():
+    out = model(**{k: v.to(device) for k, v in batch.items()})
+
+print(f"Loss before training: {out.loss.item():.3f} (text {out.text_loss.item():.3f}, audio {out.audio_loss.item():.3f})")
+```
+
+{/* OUTPUT:start */}
+```text Output
+{'input_ids': (2, 188), 'attention_mask': (2, 188), 'labels': (2, 188), 'audio_out_codes': (239, 12), 'audio_labels': (239, 12)}
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Audio_hyphen_2B/2d6c1f99c129b3ef07a8d168bc0ff08e2bdb93f1/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+Loss before training: 6.187 (text 0.000, audio 6.290)
+```
+{/* OUTPUT:end */}
+
+### Step 3: Evaluate the base model
+
+Before training, evaluate how the model reads with "Linda's voice": ask the original model for it and listen. The model can read in a female voice, but has no idea who Linda is. Keep these clips to compare with the fine-tuned model in Step 6.
+
+`tts()` reads a sentence aloud with the speech sampling settings recommended in the model card, and `asr()` transcribes a waveform with the model's own speech recognition, which Step 6 uses to check that the new voice stays intelligible.
+
+```python
+@torch.inference_mode()
+def tts(model, text, system_prompt, seed=0):
+    # Speech output is sampled: a fixed seed makes the clips before and after training comparable.
+    torch.manual_seed(seed)
+    conversation = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": text},
+        {"role": "assistant", "content": "<|audio_start|>"},
+    ]
+    inputs = processor.apply_chat_template(
+        conversation, continue_final_message=True, tokenize=True, return_dict=True, return_tensors="pt"
+    ).to(device)
+    out = model.generate(
+        **inputs,
+        max_new_tokens=600,
+        audio_temperature=1.0,
+        audio_top_k=128,
+        audio_repetition_penalty=1.1,
+        audio_repetition_window=4096,
+    )
+    codes = out.audio_codes[:1, :, : out.audio_lengths[0]]
+    return codec.decode(codes).audio_values[0].float().cpu().numpy().squeeze()
+
+
+@torch.inference_mode()
+def asr(model, waveform):
+    sf.write("_asr.wav", waveform, SR)
+    inputs = processor.apply_chat_template(
+        [
+            {"role": "system", "content": "Perform ASR in English."},
+            {"role": "user", "content": [{"type": "audio", "audio": "_asr.wav"}]},
+        ],
+        add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt",
+    ).to(device)
+    out = model.generate(**inputs, max_new_tokens=256)
+    return processor.decode(out.sequences[0, inputs["input_ids"].shape[1]:], skip_special_tokens=True)
+
+
+def play(waveform, sr=SR):
+    display(Audio(waveform, rate=sr))
+```
+
+```python
+test_sentences = [
+    "The museum opens at nine o'clock and closes shortly after sunset.",
+    "Please remember to bring your umbrella tomorrow.",
+    "Our team shipped the new feature ahead of schedule.",
+    "The river was calm, and the boats drifted slowly past the old bridge.",
+    "Can you tell me where the nearest train station is?",
+]
+
+before = [tts(model, s, SYSTEM_PROMPT) for s in test_sentences]
+for sentence, wav in zip(test_sentences[:2], before[:2]):
+    print(sentence)
+    play(wav)
+```
+
+{/* OUTPUT:start */}
+```text Output
+The museum opens at nine o'clock and closes shortly after sunset.
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-2.wav"></video>
+
+```text Output
+Please remember to bring your umbrella tomorrow.
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-3.wav"></video>
+{/* OUTPUT:end */}
+
+### Step 4: Configure the trainer for SFT
+
+Adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`) of two parts of the model: the language model, which decides what to say and plans the speech, and the depth decoder, the small transformer that turns each hidden state into the codes of a speech frame. The audio encoder, used only for speech input, stays frozen.
+
+Configure the LoRA adapter, then set up the Transformers `Trainer` for the speech dataset.
+
+```python
+from peft import LoraConfig
+
+peft_config = LoraConfig(
+    r=16,
+    lora_alpha=32,
+    lora_dropout=0.05,
+    bias="none",
+    target_modules=r"model\.(language_model|depth_decoder)\..*\.(q_proj|k_proj|v_proj|o_proj|in_proj|out_proj|w1|w2|w3)",  # LM + depth decoder: attention, conv, MLP
+)
+```
+
+This guide uses the plain `Trainer`, not TRL's `SFTTrainer`: `SFTTrainer` computes its own next-token loss on the text, which ignores the speech frames, while the `Trainer` uses the model's loss, which combines the text loss and the audio loss.
+
+```python
+from peft import get_peft_model
+from transformers import Trainer, TrainingArguments
+
+# Set the configuration for SFT
+training_args = TrainingArguments(
+    output_dir="./audio-voice-model",
+    num_train_epochs=1,             # one pass over the 1,200 clips, a few minutes on an A100
+    per_device_train_batch_size=8,  # lower it if you run out of memory
+    per_device_eval_batch_size=8,
+    learning_rate=2e-4,
+    lr_scheduler_type="cosine",
+    warmup_steps=10,
+    logging_steps=10,
+    eval_strategy="steps",
+    eval_steps=50,                  # measure the loss on the 20 held-out clips
+    save_strategy="no",
+    bf16=True,
+    remove_unused_columns=False,    # collate_fn needs the raw columns
+    report_to="none",
+)
+
+# Add the LoRA adapter to the model
+model = get_peft_model(model, peft_config)
+
+# Define the trainer
+trainer = Trainer(
+    model=model,
+    args=training_args,
+    train_dataset=train_dataset,
+    eval_dataset=eval_dataset,
+    data_collator=collate_fn,
+)
+
+trainer.model.print_trainable_parameters()
+```
+
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+[RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
+trainable params: 16,977,920 || all params: 1,994,525,952 || trainable%: 0.8512
+```
+{/* OUTPUT:end */}
+
+### Step 5: Train the audio model with SFT
+
+Launch training:
+
+```python
+trainer.train()
+```
+
+{/* OUTPUT:start */}
+```text Output
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Audio_hyphen_2B/2d6c1f99c129b3ef07a8d168bc0ff08e2bdb93f1/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Audio_hyphen_2B/2d6c1f99c129b3ef07a8d168bc0ff08e2bdb93f1/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Audio_hyphen_2B/2d6c1f99c129b3ef07a8d168bc0ff08e2bdb93f1/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[150/150 00:42, Epoch 1/1]
+Step  Training Loss  Validation Loss
+50    5.112698       5.070015
+100   5.040996       5.043431
+150   5.026589       5.044961
+TrainOutput(global_step=150, training_loss=5.142635981241862, metrics={'train_runtime': 42.6199, 'train_samples_per_second': 28.156, 'train_steps_per_second': 3.519, 'total_flos': 2103200952274944.0, 'train_loss': 5.142635981241862, 'epoch': 1.0})
+```
+{/* OUTPUT:end */}
+
+Then check the peak GPU memory the training used:
+
+```python
+print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Peak GPU memory: 19.4 GB
+```
+{/* OUTPUT:end */}
+
+### Step 6: Evaluate the fine-tuned model
+
+Generate the same sentences with the same prompt and the same seeds, and compare them with the clips from Step 3.
+
+```python
+model.eval()
+after = [tts(model, s, SYSTEM_PROMPT) for s in test_sentences]
+for sentence, wav_before, wav_after in zip(test_sentences, before, after):
+    print("🗣️", sentence)
+    print("   before:")
+    play(wav_before)
+    print("   after:")
+    play(wav_after)
+```
+
+{/* OUTPUT:start */}
+```text Output
+🗣️ The museum opens at nine o'clock and closes shortly after sunset.
+   before:
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-4.wav"></video>
+
+```text Output
+   after:
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-5.wav"></video>
+
+```text Output
+🗣️ Please remember to bring your umbrella tomorrow.
+   before:
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-6.wav"></video>
+
+```text Output
+   after:
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-7.wav"></video>
+
+```text Output
+🗣️ Our team shipped the new feature ahead of schedule.
+   before:
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-8.wav"></video>
+
+```text Output
+   after:
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-9.wav"></video>
+
+```text Output
+🗣️ The river was calm, and the boats drifted slowly past the old bridge.
+   before:
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-10.wav"></video>
+
+```text Output
+   after:
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-11.wav"></video>
+
+```text Output
+🗣️ Can you tell me where the nearest train station is?
+   before:
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-12.wav"></video>
+
+```text Output
+   after:
+```
+
+<video controls preload="none" height="54" src="/images/lfm/fine-tuning/outputs/audio-new-voice/audio-new-voice-13.wav"></video>
+{/* OUTPUT:end */}
+
+A new voice is only useful if the words are still right. Transcribe the generated speech with the model's own speech recognition, and compare it with the sentences:
+
+```python
+for sentence, wav in zip(test_sentences, after):
+    print(f"📝 {sentence}\n🎙️ {asr(model, wav)}\n")
+```
+
+{/* OUTPUT:start */}
+```text Output
+/root/.cache/huggingface/modules/transformers_modules/LiquidAI/LFM3_hyphen_Audio_hyphen_2B/2d6c1f99c129b3ef07a8d168bc0ff08e2bdb93f1/modeling_lfm3_audio.py:145: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  attention_mask = create_sliding_window_causal_mask(
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+📝 The museum opens at nine o'clock and closes shortly after sunset.
+🎙️ The museum opens at 9 o'clock and closes shortly after sunset.
+
+📝 Please remember to bring your umbrella tomorrow.
+🎙️ Please remember to bring your umbrella tomorrow.
+
+📝 Our team shipped the new feature ahead of schedule.
+🎙️ Our team shipped the new feature ahead of schedule.
+
+📝 The river was calm, and the boats drifted slowly past the old bridge.
+🎙️ The river was calm, and the boats drifted slowly past the old bridge.
+
+📝 Can you tell me where the nearest train station is?
+🎙️ Can you tell me where the nearest train station is?
+```
+{/* OUTPUT:end */}
+
+To measure how close the voice is to the target speaker, the code embeds each clip with a speaker-verification model ([ECAPA-TDNN](https://huggingface.co/speechbrain/spkrec-ecapa-voxceleb)) and computes the cosine similarity to the average embedding of held-out LJSpeech recordings. Higher means closer to the target voice; other recordings of the real speaker typically score around 0.84.
+
+```python
+from speechbrain.inference.speaker import EncoderClassifier
+
+speaker_encoder = EncoderClassifier.from_hparams("speechbrain/spkrec-ecapa-voxceleb", savedir="ecapa", run_opts={"device": device})
+
+
+def speaker_embedding(wav, sr):
+    wav = torch.tensor(librosa.resample(wav, orig_sr=sr, target_sr=16_000), dtype=torch.float32)[None]
+    return torch.nn.functional.normalize(speaker_encoder.encode_batch(wav).squeeze().cpu(), dim=0)
+
+
+reference_ds = load_dataset(dataset_id, data_files="data/full-00001-of-00008-*.parquet", split="train", verification_mode="no_checks")
+reference_ds = reference_ds.cast_column("audio", AudioFeature(decode=False)).select(range(30))
+reference = torch.stack([speaker_embedding(*sf.read(io.BytesIO(r["audio"]["bytes"]), dtype="float32")) for r in reference_ds])
+reference = torch.nn.functional.normalize(reference.mean(0), dim=0)
+
+
+def similarity(clips):
+    return np.mean([float(speaker_embedding(w, SR) @ reference) for w in clips])
+
+
+print(f"Speaker similarity to LJSpeech  before: {similarity(before):.2f}   after: {similarity(after):.2f}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Could not parse CUDA device string 'cuda': not enough values to unpack (expected 2, got 1). Falling back to device 0.
+Generating train split: 0 examples [00:00, ? examples/s]
+Speaker similarity to LJSpeech  before: 0.15   after: 0.58
+```
+{/* OUTPUT:end */}
+
+### Step 7: Save and merge the model
+
+Save the LoRA adapter, then merge it into the base weights.
+
+```python
+model.save_pretrained("./audio-voice-model-lora")
+
+output_dir = "./audio-voice-model-merged"
+merged_model = model.merge_and_unload()
+merged_model.save_pretrained(output_dir)
+processor.save_pretrained(output_dir)
+print(f"Merged model saved to: {output_dir}")
+
+# To push the merged model to the Hugging Face Hub, log in and uncomment:
+# from huggingface_hub import login
+# login()
+# merged_model.push_to_hub("your-username/audio-voice-model")
+# processor.push_to_hub("your-username/audio-voice-model")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Merged model saved to: ./audio-voice-model-merged
+```
+{/* OUTPUT:end */}
+
+To run the fine-tuned model, load the merged folder with `from_pretrained` and `trust_remote_code=True` like the original model, and generate speech as `tts()` does in Step 3. For other ways to run it, see [Deploy](/deployment/overview).
+
+## Next steps
+
+- **Your own voice**: replace LJSpeech with recordings of the voice you want, with accurate transcripts.
+- **Several custom voices**: give each speaker its own name in the system prompt and mix them in the same training set.
+- **Other speech-output tasks**: the same collate function pattern works for any task with speech output, such as speech-to-speech translation. For text-only outputs, drop `audio_out_codes` and `audio_labels` and put the audio in the user turn instead.
+
+<CardGroup cols={2}>
+
+<Card title="Audio: ASR (voice commands)" icon="microphone" iconType="light" href="/lfm/fine-tuning/model-type/audio-voice-commands">
+  Map spoken commands to function calls.
+</Card>
+
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
+  Choose a supported runtime and prepare the model for deployment.
+</Card>
+
+</CardGroup>
