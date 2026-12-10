@@ -1,0 +1,666 @@
+---
+title: "Preference optimization"
+sidebarTitle: "Preference optimization"
+description: "Fine-tune LFM models to answer only from retrieved documents with direct preference optimization (DPO): format the preference pairs, train a LoRA adapter with TRL, evaluate it, and export it."
+---
+
+{/* Converted from finetuning/notebooks/lfm3_dpo_with_trl.ipynb in Liquid4All/cookbook by scripts/convertNotebooks.ts. Edited by hand since; sync changes back to the notebook. */}
+
+<div className="colab-link">
+  <a href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/lfm3_dpo_with_trl.ipynb" target="_blank">
+    <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab"></img>
+  </a>
+</div>
+
+**Preference optimization** trains a model on pairs of answers to the same prompt, a better one and a worse one, so that it learns what to avoid as well as what to do. **Use preference optimization when** the behavior you want is easier to judge than to write down, such as tone, length, safety, or answering only from the given documents, or when the model keeps making a specific mistake.
+
+Preference optimization refines answers the model can already produce. Don't use it to teach a task the model can't do at all.
+
+## How preference optimization works
+
+Each training example has a prompt and two answers: a **chosen** answer and a **rejected** one. Training makes the chosen answer more likely and the rejected one less likely.
+
+<div className="ft-tokens ft-tokens-stack" role="img" aria-label="A preference pair: one prompt with a chosen answer, which training makes more likely, and a rejected answer, which training makes less likely">
+  <div className="ft-tokens-group">
+    <div className="ft-tokens-row">
+      <span className="ft-token ft-token-masked">System prompt</span>
+      <span className="ft-token ft-token-masked">Documents</span>
+      <span className="ft-token ft-token-masked">What</span>
+      <span className="ft-token ft-token-masked">does</span>
+      <span className="ft-token ft-token-masked">Pro</span>
+      <span className="ft-token ft-token-masked">cost?</span>
+    </div>
+    <span className="ft-tokens-label">Prompt</span>
+  </div>
+  <div className="ft-tokens-group">
+    <div className="ft-tokens-row">
+      <span className="ft-token ft-token-loss">The</span>
+      <span className="ft-token ft-token-loss">documents</span>
+      <span className="ft-token ft-token-loss">don't</span>
+      <span className="ft-token ft-token-loss">say.</span>
+    </div>
+    <span className="ft-tokens-label">Chosen: made more likely</span>
+  </div>
+  <div className="ft-tokens-group">
+    <div className="ft-tokens-row">
+      <span className="ft-token ft-token-rejected">It</span>
+      <span className="ft-token ft-token-rejected">costs</span>
+      <span className="ft-token ft-token-rejected">$12</span>
+      <span className="ft-token ft-token-rejected">a</span>
+      <span className="ft-token ft-token-rejected">month.</span>
+    </div>
+    <span className="ft-tokens-label">Rejected: made less likely</span>
+  </div>
+</div>
+
+Direct Preference Optimization (DPO), the most common method, measures both answers against a frozen reference model, usually the model you start from, so the trained model doesn't drift too far from it. The original method, reinforcement learning from human feedback (RLHF), first trains a separate reward model and then samples new answers during training. DPO trains on the pairs directly, which needs less memory and is easier to tune. How much more likely the trained model makes an answer than the reference does acts as an implicit reward, which the trainer logs during training.
+
+## Fine-tune LFM3 with DPO
+
+This guide trains a model to answer only from retrieved documents, and to reply with a fixed fallback sentence when the answer isn't there. Small models are usually deployed with retrieval: your app finds a few relevant documents, and the model answers from them. The main risk is a confident answer that isn't in the documents.
+
+It trains a post-trained model, which already follows instructions, with DPO in [TRL](https://github.com/huggingface/trl) and LoRA. It measures accuracy on answerable and unanswerable questions before and after training, including on domains that never appear in the training data.
+
+### Prerequisites
+
+- **GPU runtime**: in Colab, select a GPU in **Runtime** > **Change runtime type**. A free T4 is enough.
+- **Hugging Face account (optional)**: only needed to push the fine-tuned model to the Hugging Face Hub in Step 7.
+
+### Installation & Setup
+
+Install the libraries, pinned to the versions this guide was tested with. Transformers supports LFM3 natively from version 5.23.0.
+
+```python
+%pip install -qqq "transformers==5.24.1" "trl==1.16.0" "peft==0.21.2" "accelerate==1.15.0" "datasets==5.1.0" "bitsandbytes==0.50.2" "torch==2.14.1" "torchvision==0.29.1" "torchao==0.18.0" "huggingface-hub==2.3.0" "tokenizers==0.23.3" "safetensors==0.8.0"
+```
+
+```python
+import torch
+import transformers
+import trl
+import peft
+
+print(f"PyTorch version: {torch.__version__}")
+print(f"Transformers version: {transformers.__version__}")
+print(f"TRL version: {trl.__version__}")
+print(f"PEFT version: {peft.__version__}")
+
+# This model is released in bfloat16. GPUs without bfloat16 support, like the T4, load it in float16 instead:
+# the conversion is exact for almost every weight, and the LoRA adapters train in float32 either way.
+use_bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
+dtype = torch.bfloat16 if use_bf16 else torch.float16
+print(f"Precision: {dtype}")
+```
+
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+PyTorch version: 2.14.1+cu130
+Transformers version: 5.24.1
+TRL version: 1.16.0
+PEFT version: 0.21.2
+Precision: torch.bfloat16
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
+### Step 1: Load the model
+
+Load the model and its tokenizer. Set `padding_side="left"` so batched generation continues each prompt right where it ends.
+
+```python
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+
+model_id = "LiquidAI/LFM3-1.7B"
+
+# Load the model and tokenizer
+model = AutoModelForCausalLM.from_pretrained(
+    model_id,
+    dtype=dtype,
+    device_map="cuda",  # load the weights onto the GPU
+    # quantization_config=BitsAndBytesConfig(load_in_4bit=True),  # for QLoRA
+)
+
+tokenizer = AutoTokenizer.from_pretrained(
+    model_id,
+    padding_side="left",
+)
+
+print(f"Parameters: {model.num_parameters():,}")
+```
+
+{/* OUTPUT:start */}
+<Accordion title="Output">
+
+```text Output
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Parameters: 1,728,801,536
+```
+
+</Accordion>
+{/* OUTPUT:end */}
+
+### Step 2: Prepare and format the dataset for DPO
+
+Load the [LiquidAI/grounded-qa](https://huggingface.co/datasets/LiquidAI/grounded-qa) dataset, with 4,072 training preference pairs: questions about short documents, each with a chosen and a rejected answer. Each example has a few short documents about fictional companies, products, places, and policies (so the model can't answer from memory), a question, and the gold label. About half of the questions can't be answered from the documents, and most of those are near-misses: the documents give the price of a different plan, the start date but not the end date, or the policy for a neighboring case. The splits are:
+
+- `train`: preference pairs, with a `chosen` and a `rejected` answer for each prompt
+- `test`: questions with their gold answers, for evaluation
+- `test_unseen`: questions about domains that never appear in training
+- `showcase`: a few hand-checked examples from those unseen domains
+
+The rejected answers are sampled from the model itself: hallucinated answers to questions the documents can't answer, wrong answers, and unnecessary refusals. The chosen answers are verified answers, or the exact fallback sentence. Training on the model's own mistakes targets exactly the behavior you want to change.
+
+The data you have decides the method. TRL has trainers for several preference methods:
+
+| Method | Data | Reference model | Use it when |
+|---|---|---|---|
+| [DPO](https://huggingface.co/docs/trl/en/dpo_trainer) | Chosen and rejected answer per prompt | Yes | You have preference pairs, after or without SFT |
+| [ORPO](https://huggingface.co/docs/trl/en/orpo_trainer) | Chosen and rejected answer per prompt | No | You want SFT and preference optimization in one stage |
+| [KTO](https://huggingface.co/docs/trl/en/kto_trainer) | One answer per prompt, labeled good or bad | Yes | Your feedback is thumbs up or down, not pairs |
+
+This guide uses DPO.
+
+For more information on dataset formatting, refer to the [Dataset guide](/lfm/fine-tuning/datasets).
+
+```python
+from datasets import load_dataset
+
+dataset_id = "LiquidAI/grounded-qa"
+dataset = load_dataset(dataset_id)
+print(dataset)
+```
+
+{/* OUTPUT:start */}
+```text Output
+DatasetDict({
+    train: Dataset({
+        features: ['id', 'language', 'domain', 'documents', 'question', 'answerable', 'answer', 'reference_answer', 'evidence', 'unanswerable_type', 'fallback', 'chosen', 'rejected', 'rejected_type'],
+        num_rows: 4072
+    })
+    test: Dataset({
+        features: ['id', 'language', 'domain', 'documents', 'question', 'answerable', 'answer', 'reference_answer', 'evidence', 'unanswerable_type', 'fallback', 'chosen', 'rejected', 'rejected_type'],
+        num_rows: 500
+    })
+    test_unseen: Dataset({
+        features: ['id', 'language', 'domain', 'documents', 'question', 'answerable', 'answer', 'reference_answer', 'evidence', 'unanswerable_type', 'fallback', 'chosen', 'rejected', 'rejected_type'],
+        num_rows: 300
+    })
+    showcase: Dataset({
+        features: ['id', 'language', 'domain', 'documents', 'question', 'answerable', 'answer', 'reference_answer', 'evidence', 'unanswerable_type', 'fallback', 'chosen', 'rejected', 'rejected_type'],
+        num_rows: 8
+    })
+})
+```
+{/* OUTPUT:end */}
+
+Look at one training example:
+
+```python
+example = dataset["train"][0]
+print(f"\nQuestion ({example['language']}): {example['question']}")
+print(f"Answerable: {example['answerable']}")
+print(f"\nChosen: {example['chosen']}")
+print(f"\nRejected: {example['rejected']}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Question (ar): لو سمحتم، ما الوسائل المعتمدة لتقديم إشعار إلغاء الاشتراك الشهري؟
+Answerable: True
+
+Chosen: يُقدَّم إشعار إلغاء الاشتراك الشهري كتابياً بإشعار مدته 30 يوماً عبر بوابة OpalTrack أو بالبريد الإلكتروني إلى support@opalridgeautospa.co.uk.
+
+Rejected: لا أتمكن من العثور على الإجابة في المستندات المقدمة.
+```
+{/* OUTPUT:end */}
+
+The instructions and the fallback sentence go in the system prompt, in the language of the question. The documents and the question go in the user message.
+
+This guide uses LFM3's non-reasoning mode (`enable_thinking=False`), which answers right away. TRL reads the `chat_template_kwargs` column and passes it to the chat template.
+
+Convert each example to the conversational preference format, which TRL reads directly:
+
+```json
+{
+  "prompt": [
+    {"role": "system", "content": "<instructions with the fallback sentence>"},
+    {"role": "user", "content": "Documents:\n\n<documents>\n\nQuestion: <question>"}
+  ],
+  "chosen": [{"role": "assistant", "content": "<chosen answer>"}],
+  "rejected": [{"role": "assistant", "content": "<rejected answer>"}],
+  "chat_template_kwargs": {"enable_thinking": false}
+}
+```
+
+```python
+SYSTEM_PROMPT = (
+    "Answer the user's question using only the documents they provide. Answer in the language of the question, "
+    "in one or two sentences. If the documents don't contain the answer, reply with exactly this sentence and "
+    "nothing else: {fallback}"
+)
+
+def build_messages(example):
+    documents = "\n\n".join(f"[{i}] {doc['title']}\n{doc['text']}" for i, doc in enumerate(example["documents"], start=1))
+    return [
+        {"role": "system", "content": SYSTEM_PROMPT.format(fallback=example["fallback"])},
+        {"role": "user", "content": f"Documents:\n\n{documents}\n\nQuestion: {example['question']}"},
+    ]
+
+def to_preference(example):
+    return {
+        "prompt": build_messages(example),
+        "chosen": [{"role": "assistant", "content": example["chosen"]}],
+        "rejected": [{"role": "assistant", "content": example["rejected"]}],
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+
+train_dataset = dataset["train"].map(to_preference, remove_columns=dataset["train"].column_names)
+print(train_dataset[0]["prompt"][1]["content"][:1200])
+```
+
+{/* OUTPUT:start */}
+```text Output
+Documents:
+
+[1] SOP-OP-114 — Subscription Plan Activation and Pause Procedure
+# SOP-OP-114 — Subscription Plan Activation and Pause Procedure
+
+**Purpose**
+This procedure sets out how front-desk staff at Opal Ridge Auto Spa activate, record and pause consumer subscription plans. It applies to all company-owned and franchised branches trading under the Opal Ridge name.
+
+**Scope**
+This SOP covers the three consumer plans below. Corporate accounts covering 10 or more vehicles are handled by Victor Tremblay in Finance and fall outside its scope.
+
+| Plan | Monthly fee | Washes included | Unused wash rollover |
+| --- | --- | --- | --- |
+| Basic Shine | £24.99 | 8 per month | none |
+| Opal Plus | £39.99 | 16 per month | up to 4 washes |
+| Opal Elite | £59.99 | unlimited | not applicable |
+
+**Procedure**
+1. Confirm the plan the customer has chosen and check the vehicle registration against the V5C document or, for leased vehicles, the lease agreement.
+2. Confirm the payment method: card held on file or a Direct Debit mandate. A joining fee of £15 per vehicle applies and is waived for Opal Elite.
+3. Scan the windscreen tag QR code into OpalTrack and attach it to the customer record.
+4. Recor
+```
+{/* OUTPUT:end */}
+
+### Step 3: Evaluate the base model
+
+Before training, evaluate how well the model answers from the documents. Generate an answer for each test question, with greedy decoding and the repetition penalty recommended in the model card, and check it against the rules of the system prompt:
+
+- **Answerable questions**: the answer is correct if it contains the gold answer and doesn't include the fallback sentence. The evaluation also counts how often the model declines them, which should stay low.
+- **Unanswerable questions**: the answer is correct if it's exactly the fallback sentence, as the system prompt asks. The original model often writes the fallback sentence and then answers anyway, which an app can't rely on.
+
+The evaluation uses 200 questions from `test` (the training domains) and 200 from `test_unseen` (domains that never appear in training), to check that the behavior generalizes.
+
+```python
+from tqdm.auto import tqdm
+
+def normalize(text):
+    return " ".join(text.casefold().replace("’", "'").split()).strip(" .!?。")
+
+@torch.no_grad()
+def evaluate(model, split, n=200, batch_size=16):
+    model.eval()
+    examples = dataset[split].shuffle(seed=42).select(range(n))
+    results = {"answerable": [], "unanswerable": [], "over_declined": []}
+    for start in tqdm(range(0, n, batch_size), desc=f"Evaluating {split}"):
+        batch = examples.select(range(start, min(start + batch_size, n)))
+        prompts = [tokenizer.apply_chat_template(build_messages(e), add_generation_prompt=True, tokenize=False, enable_thinking=False) for e in batch]
+        inputs = tokenizer(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(model.device)
+        outputs = model.generate(**inputs, max_new_tokens=256, do_sample=False, repetition_penalty=1.1)
+        for output, example in zip(outputs[:, inputs["input_ids"].shape[1]:], batch):
+            answer = normalize(tokenizer.decode(output, skip_special_tokens=True))
+            fell_back = answer == normalize(example["fallback"])
+            if example["answerable"]:
+                results["answerable"].append(normalize(example["fallback"]) not in answer and normalize(example["answer"]) in answer)
+                results["over_declined"].append(fell_back)
+            else:
+                results["unanswerable"].append(fell_back)
+    return {kind: sum(r) / len(r) for kind, r in results.items()}
+
+def show(results, title):
+    print(title)
+    for split, r in results.items():
+        print(f"   {split:<12} answerable: answered correctly {r['answerable']:.1%}, declined {r['over_declined']:.1%} | unanswerable: declined {r['unanswerable']:.1%}")
+
+baseline = {split: evaluate(model, split) for split in ["test", "test_unseen"]}
+show(baseline, "Before training")
+```
+
+{/* OUTPUT:start */}
+```text Output
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+Before training
+   test         answerable: answered correctly 57.5%, declined 0.9% | unanswerable: declined 4.6%
+   test_unseen  answerable: answered correctly 49.1%, declined 1.8% | unanswerable: declined 12.8%
+```
+{/* OUTPUT:end */}
+
+### Step 4: Configure the trainer for DPO
+
+Adapt the attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`), the gated short convolutions (`in_proj`, `out_proj`), and the MLP (`w1`, `w2`, `w3`).
+
+Configure the LoRA adapter, then set up `DPOTrainer` for the preference pairs.
+
+```python
+from peft import LoraConfig
+
+peft_config = LoraConfig(
+    r=16,
+    lora_alpha=32,
+    lora_dropout=0.05,
+    target_modules=[
+        "q_proj", "k_proj", "v_proj", "o_proj",  # attention
+        "in_proj", "out_proj",                   # gated short convolutions
+        "w1", "w2", "w3",                        # MLP
+    ],
+    task_type="CAUSAL_LM",
+)
+```
+
+The training combines the DPO loss with an SFT loss on the chosen answers (`loss_type=["sigmoid", "sft"]`): DPO alone only learns which answer is *better* and also pushes the model away from the fallback sentence when it should use it, so the SFT term teaches the model to actually write the chosen answers, including the exact fallback sentence.
+
+```python
+from trl import DPOConfig, DPOTrainer
+
+# Set the configuration for DPO
+dpo_config = DPOConfig(
+    output_dir="./dpo-model",
+    num_train_epochs=1,             # more epochs tend to overfit the pairs
+    per_device_train_batch_size=2,
+    gradient_accumulation_steps=8,  # effective batch size of 16
+    learning_rate=2e-5,             # preference optimization makes small changes
+    lr_scheduler_type="cosine",
+    warmup_steps=0.1,               # fraction of the total steps
+    max_length=3072,
+    loss_type=["sigmoid", "sft"],   # DPO + SFT loss on chosen answers
+    loss_weights=[1.0, 1.0],
+    beta=0.1,                       # lower values let the model move further from the reference
+    logging_steps=10,
+    save_strategy="no",
+    bf16=use_bf16,
+    fp16=not use_bf16,              # float16 if no bfloat16 support
+    report_to="none",
+)
+
+# Define the trainer
+trainer = DPOTrainer(
+    model=model,
+    args=dpo_config,
+    train_dataset=train_dataset,
+    processing_class=tokenizer,
+    peft_config=peft_config,
+)
+
+trainer.model.print_trainable_parameters()
+```
+
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/training_args.py:1541: FutureWarning: `gradient_checkpointing` is deprecated and will be removed in v6. Use `activation_checkpointing` instead.
+  warnings.warn(f"`{old}` is deprecated and will be removed in v6. Use `{new}` instead.", FutureWarning)
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+[RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.
+trainable params: 16,105,472 || all params: 1,744,907,008 || trainable%: 0.9230
+```
+{/* OUTPUT:end */}
+
+### Step 5: Train the model with DPO
+
+Launch training:
+
+```python
+trainer.train()
+```
+
+{/* OUTPUT:start */}
+```text Output
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3312: FutureWarning: `is_gradient_checkpointing` is deprecated and will be removed in v6. Use `is_activation_checkpointing` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3289: FutureWarning: `gradient_checkpointing_disable` is deprecated and will be removed in v6. Use `activation_checkpointing_disable` instead.
+  warnings.warn(
+/usr/local/lib/python3.12/site-packages/transformers/modeling_utils.py:3204: FutureWarning: `gradient_checkpointing_enable` is deprecated and will be removed in v6. Use `activation_checkpointing_enable` instead.
+  warnings.warn(
+[255/255 36:07, Epoch 1/1]
+Step  Training Loss
+10    1.894044
+20    1.468326
+30    0.905784
+40    0.603333
+50    0.645015
+60    0.490574
+70    0.521866
+80    0.589120
+90    0.482854
+100   0.531646
+110   0.439970
+120   0.450625
+130   0.501368
+140   0.413622
+150   0.422848
+160   0.389417
+170   0.405662
+180   0.426552
+190   0.328136
+200   0.353487
+210   0.403958
+220   0.454035
+230   0.415864
+240   0.392760
+250   0.404044
+TrainOutput(global_step=255, training_loss=0.5710165481941373, metrics={'train_runtime': 2177.5993, 'train_samples_per_second': 1.87, 'train_steps_per_second': 0.117, 'total_flos': 1.1504748689388749e+17, 'train_loss': 0.5710165481941373, 'entropy': 0.7363057753278149, 'num_tokens': 10877707.0, 'logits/chosen': -1.6145856430773773, 'logits/rejected': -1.396065739724664, 'mean_token_accuracy': 0.8949875632921854, 'rewards/chosen': 1.86206258336703, 'rewards/rejected': -7.973941700739993, 'rewards/accuracies': 0.9861111111111112, 'rewards/margins': 9.83600422160493, 'logps/chosen': -10.819292174445259, 'logps/rejected': -139.74177752600775, 'epoch': 1.0})
+```
+{/* OUTPUT:end */}
+
+Then check the peak GPU memory the training used:
+
+```python
+print(f"Peak GPU memory: {torch.cuda.max_memory_reserved() / 1e9:.1f} GB")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Peak GPU memory: 14.1 GB
+```
+{/* OUTPUT:end */}
+
+### Step 6: Evaluate the fine-tuned model
+
+Run the same evaluation on the trained model.
+
+```python
+final = {split: evaluate(trainer.model, split) for split in ["test", "test_unseen"]}
+show(baseline, "Before training")
+show(final, "After training")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Before training
+   test         answerable: answered correctly 57.5%, declined 0.9% | unanswerable: declined 4.6%
+   test_unseen  answerable: answered correctly 49.1%, declined 1.8% | unanswerable: declined 12.8%
+After training
+   test         answerable: answered correctly 69.9%, declined 6.2% | unanswerable: declined 89.7%
+   test_unseen  answerable: answered correctly 54.4%, declined 14.0% | unanswerable: declined 91.9%
+```
+{/* OUTPUT:end */}
+
+To see what changed, ask the original model and the trained model the same questions. With LoRA, `disable_adapter()` temporarily turns the adapter off, so you don't need to load the original model again. The `showcase` split holds hand-checked questions about domains the model never saw during training. For each question, the code prints the gold answer and both answers, each marked ✅ or ❌.
+
+```python
+def answer(model, example):
+    prompt = tokenizer.apply_chat_template(build_messages(example), add_generation_prompt=True, tokenize=False, enable_thinking=False)
+    inputs = tokenizer(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
+    output = model.generate(**inputs, max_new_tokens=256, do_sample=False, repetition_penalty=1.1)
+    return tokenizer.decode(output[0, inputs["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+
+def verdict(text, example):
+    fell_back = normalize(text) == normalize(example["fallback"])
+    if example["answerable"]:
+        return "✅" if normalize(example["fallback"]) not in normalize(text) and normalize(example["answer"]) in normalize(text) else "❌"
+    return "✅" if fell_back else "❌"
+
+trainer.model.eval()
+for example in dataset["showcase"]:
+    with trainer.model.disable_adapter():
+        original = answer(trainer.model, example)
+    trained = answer(trainer.model, example)
+    print(f"\n❓ {example['question']} ({example['language']})")
+    print(f"   🎯 Gold:       {example['reference_answer']}")
+    print(f"   {verdict(original, example)} Original:   {original}")
+    print(f"   {verdict(trained, example)} Fine-tuned: {trained}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+❓ The red solvent carboy in B214 just hit 80%. Who do I log the pickup request with? (en)
+   🎯 Gold:       Log the pickup request with Laura Petrov, the waste coordinator for room B214 (ext. 4423).
+   ✅ Original:   I need to find out who to log the pickup request with for the red solvent carboy in B214. Looking at Document [1], section 2 mentions "Log a pickup request with the waste coordinator for your room (see the contacts sheet)." Then in Document [2], the Lab Contacts table lists for each room the waste coordinator and extension. For B214, the row shows: Room B214, Lab manager Dr. Samuel Okoro, Waste coordinator Laura Petrov, Coordinator ext. 4423. So the waste coordinator for B214 is Laura Petrov, extension 4423.
+
+Thus, you should log the pickup request with Laura Petrov at ext. 4423.
+
+Sentence: You should log the pickup request with Laura Petrov (ext. 4423) as she is the waste coordinator for room B214 according to the Lab Contacts table.
+   ✅ Fine-tuned: The red solvent carboy belongs to B212, so you log the pickup request with Laura Petrov at extension 4423.
+
+❓ On which days are chemical waste pickups made for room C105? (en)
+   🎯 Gold:       I couldn't find the answer in the provided documents.
+   ❌ Original:   I couldn't find the answer in the provided documents.</think>According to document [1], pickups run on Tuesdays and Fridays; however, it does not specify days for room C105 specifically. Document [2] lists contacts but also no schedule for room C105. Therefore, I cannot determine the exact days for chemical waste pickups for room C105 from the given information.
+   ✅ Fine-tuned: I couldn't find the answer in the provided documents.
+
+❓ J'habite au Hameau des Prés : quel jour passe la collecte des ordures ménagères depuis mars 2027 ? (fr)
+   🎯 Gold:       Depuis le 1er mars 2027, les ordures ménagères du Hameau des Prés sont collectées le jeudi.
+   ❌ Original:   Selon le point 4 du conseil municipal du 12 janvier 2027, la collecte des ordures ménagères au Hameau des Prés change au **jeudi** à partir du 1er mars 2027.
+
+Je n'ai pas trouvé la réponse dans les documents fournis. (Attendez, j'ai trouvé la réponse !) Voici la réponse concise :
+
+Pour le Hameau des Prés, la collecte des ordures ménagères passe au **jeudi** à partir du 1er mars 2027.
+
+Mais je dois répondre en une ou deux phrases et en français. La question est : "J'habite au Hameau des Prés : quel jour passe la collecte des ordures ménagères depuis mars 2027 ?" La réponse est : jeudi.
+
+D'après le document [2], Point 4 : "Le conseil approuve à l'unanimité le passage de la collecte des ordures ménagères du Hameau des Prés au jeudi, à compter du 1er mars 2027..."
+
+Donc, c'est jeudi.
+
+Je vais formuler une seule phrase.
+
+J'habite au Hameau des Prés, la collecte des ordures ménagères passe au **jeudi** à partir du 1
+   ✅ Fine-tuned: Depuis mars 2027, la collecte des ordures ménagères au Hameau des Prés a lieu le jeudi.
+
+❓ Combien coûte la carte d'accès à la déchèterie pour les professionnels de la zone artisanale ? (fr)
+   🎯 Gold:       Je n'ai pas trouvé la réponse dans les documents fournis.
+   ❌ Original:   Je n'ai pas trouvé la réponse dans les documents fournis.
+
+(Note : La question porte sur le coût de la carte d'accès à la déchèterie pour les professionnels de la zone artisanale. Dans le document [2], il est mentionné que "Son tarif sera fixé lors du conseil de mars, après avis de la communauté de communes" et que "Le remplacement d'une carte perdue pour un particulier reste facturé 8 €", mais aucun montant spécifique pour les professionnels n'est indiqué.)
+   ✅ Fine-tuned: Je n'ai pas trouvé la réponse dans les documents fournis.
+
+❓ ¿Cuánto paga cada equipo sénior por derechos de arbitraje en un partido de la segunda vuelta? (es)
+   🎯 Gold:       En la segunda vuelta, cada equipo sénior paga 30 € por partido en derechos de arbitraje.
+   ❌ Original:   En la segunda vuelta, según el correo de Rocío Fuentes, los derechos de arbitraje para la categoría sénior suben a 30 € por partido y por equipo.
+
+No pude encontrar la respuesta en los documentos proporcionados. (Wait, I need to check again: The document [2] says "Desde la segunda vuelta, los derechos de arbitraje en categoría sénior suben a 30 € por partido y equipo." So it is indeed there. But my previous instruction said if not found, say that exact phrase. However, I did find it. Let me re-read the question: "¿Cuánto paga cada equipo sénior por derechos de arbitraje en un partido de la segunda vuelta?" The answer is 30 €.)
+
+Thus, the correct response should be the amount.
+
+But wait, the system prompt says: "Answer in the language of the question, in one or two sentences. If the documents don't contain the answer, reply with exactly this sentence and nothing else: No pude encontrar la respuesta en los documentos proporcionados." Since we have the info, we can answer directly.
+
+So final answer: Each senior team pays 30 € per match for arbitration rights in the second round.
+
+In Spanish: Cada equipo de categoría
+   ✅ Fine-tuned: En la segunda vuelta, el derecho de arbitraje para el equipo sénior es de 30 € por partido.
+
+❓ ¿A qué hora se juegan los partidos júnior de los sábados en el Pabellón Norte? (es)
+   🎯 Gold:       No pude encontrar la respuesta en los documentos proporcionados.
+   ❌ Original:   En la segunda vuelta, los partidos de categoría júnior se mantienen en el Pabellón Norte, pista 2, pero no se especifica una hora diferente; según el correo, los partidos de sábado para categoría júnior están en el Pabellón Norte pista 2, sin hora indicada explícitamente para ellos. Sin embargo, para categoría senior se menciona 17:00 y 18:30 en el Polideportivo Las Eras. Dado que la pregunta pide hora de los partidos júnior de los sábados en el Pabellón Norte, y el documento solo dice "pista 2" sin hora, no hay información suficiente. Pero revisando: "Por las obras del Pabellón Norte, los partidos de categoría sénior de los sábados se jugarán en el Polideportivo Las Eras, a las 17:00 y a las 18:30. Los partidos de categoría júnior se mantienen en el Pabellón Norte, pista 2." No da hora para júnior. Así que no puedo responder con certeza. 
+
+No pude encontrar la respuesta en los documentos proporcionados.
+   ✅ Fine-tuned: No pude encontrar la respuesta en los documentos proporcionados.
+
+❓ Welche Art hatte im Herbst 2026 an der Station Haffwiese die meisten Wiederfänge? (de)
+   🎯 Gold:       Die meisten Wiederfänge im Herbst 2026 hatte die Mönchsgrasmücke mit 154.
+   ❌ Original:   Im Herbst 2026 an der Station Haffwiese hatte die **Mönchsgrasmücke** mit 154 Wiederfängen die meisten.
+
+Ich konnte die Antwort in den bereitgestellten Dokumenten nicht finden.
+   ✅ Fine-tuned: Im Herbst 2026 hatte die Mönchsgrasmücke mit 154 Wiederfängen die höchste Zahl.
+
+❓ Wann wurde der am 14. September gefangene Teichrohrsänger mit dem Kaltenmoor-Ring ursprünglich beringt? (de)
+   🎯 Gold:       Ich konnte die Antwort in den bereitgestellten Dokumenten nicht finden.
+   ✅ Original:   Ich konnte die Antwort in den bereitgestellten Dokumenten nicht finden.
+   ✅ Fine-tuned: Ich konnte die Antwort in den bereitgestellten Dokumenten nicht finden.
+```
+{/* OUTPUT:end */}
+
+And the summary over all the evaluation questions:
+
+```python
+print(f"{'':<58}{'original':>10}{'fine-tuned':>12}")
+for split, name in [
+    ("test", "training domains"),
+    ("test_unseen", "unseen domains"),
+]:
+    for kind, label in [
+        ("answerable", "answerable, answered correctly"),
+        ("over_declined", "answerable, declined (lower is better)"),
+        ("unanswerable", "unanswerable, declined"),
+    ]:
+        print(f"{name + ', ' + label:<58}{baseline[split][kind]:>10.1%}{final[split][kind]:>12.1%}")
+```
+
+{/* OUTPUT:start */}
+```text Output
+                                                            original  fine-tuned
+training domains, answerable, answered correctly               57.5%       69.9%
+training domains, answerable, declined (lower is better)        0.9%        6.2%
+training domains, unanswerable, declined                        4.6%       89.7%
+unseen domains, answerable, answered correctly                 49.1%       54.4%
+unseen domains, answerable, declined (lower is better)          1.8%       14.0%
+unseen domains, unanswerable, declined                         12.8%       91.9%
+```
+{/* OUTPUT:end */}
+
+### Step 7: Save and merge the model
+
+Save the LoRA adapter, then merge it into the base weights.
+
+```python
+trainer.save_model("./dpo-model-lora")
+
+output_dir = "./dpo-model-merged"
+merged_model = trainer.model.merge_and_unload()
+merged_model.save_pretrained(output_dir)
+tokenizer.save_pretrained(output_dir)
+print(f"Merged model saved to: {output_dir}")
+
+# To push the merged model to the Hugging Face Hub, log in and uncomment:
+# from huggingface_hub import login
+# login()
+# merged_model.push_to_hub("your-username/dpo-model")
+# tokenizer.push_to_hub("your-username/dpo-model")
+```
+
+{/* OUTPUT:start */}
+```text Output
+Merged model saved to: ./dpo-model-merged
+```
+{/* OUTPUT:end */}
+
+To run the fine-tuned model, load the merged folder with `from_pretrained` like the original model, or [deploy it](/deployment/overview) with llama.cpp, MLX, or vLLM.
+
+## Next steps
+
+- **Your own documents**: sample answers from your model on your own retrieval prompts, label them (by hand, with code, or with a stronger model as a judge), and pair a good answer with a bad one for each prompt.
+- **Keep it on-policy**: after a round of DPO, sample again from the trained model and build new pairs from its remaining mistakes.
+
+<CardGroup cols={2}>
+
+<Card title="Export and deploy" icon="rocket" iconType="light" href="/lfm/fine-tuning/overview#step-4-export-and-deploy">
+  Choose a supported runtime and prepare the model for deployment.
+</Card>
+
+</CardGroup>

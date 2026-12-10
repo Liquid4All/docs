@@ -1,92 +1,199 @@
 ---
 title: "Unsloth"
-description: "Fine-tune LFM models faster and with less memory using Unsloth, with ready-to-run Colab notebooks for SFT, GRPO, and continued pretraining."
+description: "Fine-tune LFM models with Unsloth: train LoRA or QLoRA adapters faster and with less memory, export to GGUF, and start from ready-to-run Colab notebooks for CPT, SFT, and GRPO."
 ---
 
-For a new LFM3 text adaptation, start with the [tested TRL path](/lfm/fine-tuning/trl). The Unsloth recipes below remain scoped to LFM2.5 and their linked environments; verify upstream architecture support before substituting LFM3.
+[Unsloth](https://unsloth.ai/docs) is an open-source library that speeds up LoRA and QLoRA training with optimized kernels and uses less GPU memory, so larger batches fit on a small GPU or a free Colab T4. It loads the model, adds the LoRA adapters, and trains with TRL's trainers. **Use Unsloth when** fine-tuning LFM2.5 on a small GPU or free Colab.
 
+The recipes on this page cover LFM2.5 models. LFM3 support in Unsloth isn't verified: for LFM3, start with the [tested TRL path](/lfm/fine-tuning/trl). For more LFM2.5 guides, see the [Unsloth LFM2.5 tutorial](https://unsloth.ai/docs/models/tutorials/lfm2.5).
 
-<Tip>
-  Use Unsloth for faster training with optimized kernels, reduced memory usage, and built-in quantization support.
-</Tip>
+Each technique needs its own dataset format. See [Data preparation](/lfm/fine-tuning/datasets) for the [SFT](/lfm/fine-tuning/datasets#instruction-datasets-sft) and [GRPO](/lfm/fine-tuning/datasets#prompt-only-datasets-grpo) formats.
 
-LFM2.5 models are fully supported by Unsloth. For comprehensive guides and tutorials, see the [official Unsloth LFM2.5 documentation](https://unsloth.ai/docs/models/tutorials/lfm2.5).
+## Install
 
-Different training methods require specific dataset formats. See [Datasets](/lfm/fine-tuning/datasets) for format requirements for [SFT](/lfm/fine-tuning/datasets#instruction-datasets-sft) and [GRPO](/lfm/fine-tuning/datasets#prompt-only-datasets-grpo).
+Install Unsloth. It installs compatible versions of PyTorch, Transformers, TRL, and PEFT.
 
-## Notebooks
+```python
+%pip install unsloth
+```
 
-Get started quickly with these ready-to-run Colab notebooks:
+## Quickstart
+
+This quickstart trains a LoRA adapter on LFM2.5-1.2B-Instruct with SFT, on 3,000 conversations from the FineTome dataset. `load_in_4bit=True` loads the frozen model in 4-bit (QLoRA), which cuts memory about four times at a small cost in quality. `use_gradient_checkpointing="unsloth"` is Unsloth's faster gradient checkpointing. LFM2.5 names its layers differently from other model families, so the code lists the LoRA target modules explicitly.
+
+```python
+from unsloth import FastLanguageModel
+
+model_id = "LiquidAI/LFM2.5-1.2B-Instruct"
+
+model, tokenizer = FastLanguageModel.from_pretrained(
+    model_name=model_id,
+    max_seq_length=2048,
+    load_in_4bit=True,  # <- QLoRA: frozen weights in 4-bit
+)
+
+model = FastLanguageModel.get_peft_model(
+    model,
+    r=16,
+    target_modules=[
+        "q_proj", "k_proj", "v_proj", "out_proj",  # attention
+        "in_proj",  # gated short convolutions
+        "w1", "w2", "w3",  # MLP
+    ],
+    lora_alpha=32,
+    use_gradient_checkpointing="unsloth",
+)
+```
+
+Load the conversations and render them with the model's chat template. `standardize_data_formats` converts the dataset's turns to the `role`/`content` format. The chat template adds the beginning-of-text token, and the tokenizer adds it again when training, so the code removes it from the rendered text.
+
+```python
+from datasets import load_dataset
+from unsloth.chat_templates import standardize_data_formats
+
+dataset_id = "mlabonne/FineTome-100k"
+dataset = load_dataset(dataset_id, split="train[:3000]")
+dataset = standardize_data_formats(dataset)
+
+def to_text(examples):
+    texts = tokenizer.apply_chat_template(
+        examples["conversations"],
+        tokenize=False,
+        add_generation_prompt=False,
+    )
+    bos = tokenizer.bos_token
+    return {"text": [text.removeprefix(bos) for text in texts]}
+
+dataset = dataset.map(to_text, batched=True)
+```
+
+Configure TRL's `SFTTrainer` on the `text` column. To train on the answers only, wrap the trainer with Unsloth's `train_on_responses_only`, as the [SFT notebook](https://github.com/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_with_unsloth.ipynb) shows:
+
+```python
+from trl import SFTConfig, SFTTrainer
+
+trainer = SFTTrainer(
+    model=model,
+    tokenizer=tokenizer,
+    train_dataset=dataset,
+    args=SFTConfig(
+        output_dir="./unsloth-sft-model",
+        dataset_text_field="text",
+        num_train_epochs=1,
+        per_device_train_batch_size=2,
+        gradient_accumulation_steps=4,  # <- effective batch size of 8
+        learning_rate=2e-4,
+        logging_steps=10,
+        report_to="none",
+    ),
+)
+```
+
+Then launch training:
+
+```python
+trainer.train()
+```
+
+Switch the model to Unsloth's faster inference mode and try it, with the sampling settings recommended in the model card:
+
+```python
+FastLanguageModel.for_inference(model)
+
+messages = [{"role": "user", "content": "Why is the sky blue?"}]
+inputs = tokenizer.apply_chat_template(
+    messages,
+    add_generation_prompt=True,
+    return_tensors="pt",
+    return_dict=True,
+).to("cuda")
+
+outputs = model.generate(
+    **inputs,
+    max_new_tokens=128,
+    do_sample=True,
+    temperature=0.1,
+    top_k=50,
+    repetition_penalty=1.05,
+)
+prompt_length = inputs["input_ids"].shape[1]
+answer = outputs[0, prompt_length:]
+print(tokenizer.decode(answer, skip_special_tokens=True))
+```
+
+## Export
+
+Unsloth exports to GGUF directly, for llama.cpp, Ollama, and LM Studio. `save_pretrained_gguf` saves locally and `push_to_hub_gguf` uploads to Hugging Face. The default quantization is `q8_0`; `q4_k_m` and `q5_k_m` are smaller and recommended for most devices.
+
+```python
+model.save_pretrained_gguf(
+    "unsloth-sft-model-gguf", tokenizer, quantization_method="q4_k_m"
+)
+
+# To push the GGUF model to the Hugging Face Hub, uncomment:
+# model.push_to_hub_gguf(
+#     "your-username/unsloth-sft-model-gguf",
+#     tokenizer,
+#     quantization_method="q4_k_m",
+# )
+```
+
+For MLX, ONNX, and serving the merged model, see [Export and deploy](/lfm/fine-tuning/overview#step-4-export-and-deploy).
+
+## Cookbook notebooks
+
+Get started quickly with these ready-to-run [Colab notebooks](https://github.com/Liquid4All/cookbook/tree/main/finetuning/notebooks):
 
 <CardGroup cols={2}>
 
-<Card title="SFT with LoRA" href="https://colab.research.google.com/drive/1vGRg4ksRj__6OLvXkHhvji_Pamv801Ss?usp=sharing">
-  Supervised fine-tuning with parameter-efficient LoRA adapters.
+<Card title="SFT (text)" href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_with_unsloth.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Build a general chat assistant (FineTome).
 </Card>
 
-<Card title="GRPO with LoRA" href="https://colab.research.google.com/drive/1mIikXFaGvcW4vXOZXLbVTxfBRw_XsXa5?usp=sharing">
-  Reinforcement learning with Group Relative Policy Optimization.
+<Card title="Reinforcement learning (text)" href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/grpo_with_unsloth.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Solve math problems with checkable answers (Open R1 Math).
 </Card>
 
-<Card title="CPT Text Completion" href="https://colab.research.google.com/drive/10fm7eNMezs-DSn36mF7vAsNYlOsx9YZO?usp=sharing">
-  Continued pre-training for text completion tasks.
+<Card title="CPT (text)" href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/cpt_text_completion_with_unsloth.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Write short children's stories (TinyStories).
 </Card>
 
-<Card title="CPT Translation" href="https://colab.research.google.com/drive/1gaP8yTle2_v35Um8Gpu9239fqbU7UgY8?usp=sharing">
-  Continued pre-training for translation tasks.
+<Card title="CPT (text)" href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/cpt_translation_with_unsloth.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Teach a new language (Korean), then translate into it.
+</Card>
+
+<Card title="SFT (vision)" href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_vision_language_model_with_unsloth.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Transcribe handwritten formulas into LaTeX.
+</Card>
+
+<Card title="SFT (decision)" href="https://colab.research.google.com/github/Liquid4All/cookbook/blob/main/finetuning/notebooks/sft_for_decision_models_with_unsloth.ipynb">
+  <Badge shape="pill" color="blue">LFM2.5</Badge>
+
+  Route customer support requests by intent (Banking77).
 </Card>
 
 </CardGroup>
 
-## Quick Start
+## Next steps
 
-```python
-from unsloth import FastLanguageModel
-from trl import SFTTrainer, SFTConfig
+<CardGroup cols={2}>
 
-# Load model with Unsloth optimizations
-model, tokenizer = FastLanguageModel.from_pretrained(
-    model_name="LiquidAI/LFM2.5-1.2B-Instruct",
-    max_seq_length=2048,
-    load_in_4bit=True,  # Enable QLoRA for memory efficiency
-)
+<Card title="Unsloth LFM2.5 tutorial" icon="book-open" iconType="light" href="https://unsloth.ai/docs/models/tutorials/lfm2.5">
+  Unsloth's own guide to fine-tuning LFM2.5.
+</Card>
 
-# Apply LoRA with Unsloth's optimized gradient checkpointing
-model = FastLanguageModel.get_peft_model(
-    model,
-    r=16,
-    target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
-    lora_alpha=32,
-    use_gradient_checkpointing="unsloth",  # 2x faster than default
-)
+<Card title="Unsloth documentation" icon="book" iconType="light" href="https://unsloth.ai/docs">
+  Full fine-tuning, 8-bit loading, long-context training, and export options.
+</Card>
 
-# Train with TRL's SFTTrainer
-trainer = SFTTrainer(
-    model=model,
-    args=SFTConfig(output_dir="./lfm2-unsloth", num_train_epochs=1, bf16=True),
-    train_dataset=dataset["train"],
-    tokenizer=tokenizer,
-)
-trainer.train()
-
-# Fast inference
-FastLanguageModel.for_inference(model)
-```
-
-## Key Features
-
-* **`load_in_4bit=True`**: Enable QLoRA to reduce memory by ~4x with minimal quality loss
-* **`use_gradient_checkpointing="unsloth"`**: Optimized checkpointing that's 2x faster than default
-* **`FastLanguageModel.for_inference()`**: Switch to optimized inference mode after training
-
-## Tips
-
-* **`max_seq_length`**: Set to your expected maximum sequence length; Unsloth pre-allocates memory for efficiency
-* **Target modules**: Include MLP layers (`gate_proj`, `up_proj`, `down_proj`) for better quality on smaller models
-* **Batch size**: Unsloth's optimizations allow larger batch sizes; experiment to maximize GPU utilization
-
-## Resources
-
-* [Unsloth Documentation](https://unsloth.ai/docs)
-* [Unsloth LFM2.5 Tutorial](https://unsloth.ai/docs/models/tutorials/lfm2.5)
-* [Liquid AI Cookbook](https://github.com/Liquid4All/cookbook)
+</CardGroup>
