@@ -1,11 +1,11 @@
 ---
 title: "Decision Models"
-description: "Purpose-built models for structured decisions: classification, routing, scoring, extraction, and grounding in a single call with zero generated tokens"
+description: "Choose a hosted or open-weight d1 model for structured decisions"
 icon: "scale-balanced"
 iconType: light
 ---
 
-Decision models are a new class of AI model purpose-built for structured decisions. Instead of generating text token by token, a decision model evaluates a situation and returns calibrated probabilities across a fixed set of outcomes in a single call with zero generated tokens. The latest models also read values from the input, find passages, and locate objects in pictures, in the same single pass.
+Decision models classify, route, score, and extract from input in one pass, returning structured answers and calibrated probabilities with zero generated tokens.
 
 <div className="use-cases" style={{marginTop: '-0.5rem'}}>
 <CardGroup cols={2}>
@@ -34,7 +34,7 @@ Decision models are a new class of AI model purpose-built for structured decisio
 <div className="model-cards">
 <CardGroup cols={2}>
 
-<Card title="d1.2-ultra" href="/lfm/models/d1#models">
+<Card title="d1.3-ultra" href="/lfm/models/d1#models">
   Hosted <Badge shape="pill" color="purple">Most capable</Badge>
 
   Omnimodal decision model (text + images + audio) with typed answers, via the Liquid API.
@@ -71,17 +71,16 @@ Decision models are a new class of AI model purpose-built for structured decisio
 
 | Model | Access | Inputs | Use it when |
 |---|---|---|---|
-| [d1.2-ultra](/lfm/models/d1#models) | Liquid API | Text, images, audio | You need the most capable decision model, for harder decisions. |
-| [d1.2](/lfm/models/d1) | Liquid API | Text, images, audio | You want a hosted model that is faster and less than half the price of d1.2-ultra. |
+| [d1.3-ultra](/lfm/models/d1#models) | Liquid API | Text, images, audio | You need the most capable decision model, for harder decisions. |
+| [d1.2](/lfm/models/d1) | Liquid API | Text, images, audio | You want a lower-cost hosted model, at less than half the input price of the ultra models. |
+| [d1.2-ultra](/lfm/models/d1#models) | Liquid API | Text, images, audio | You already use the previous ultra model. |
 | [d1-2B](/lfm/models/d1-2b) | Open weights (1.9B) | Text, images, video | You want to run locally or on your own hardware. |
 | [d1-omni-2B](/lfm/models/d1-omni-2b) | Open weights (2.2B) | Text, images, video, audio | Your inputs include audio, such as calls, voice messages, or spoken questions. |
 | [d1-omni-600M](/lfm/models/d1-omni-600m) | Open weights (587M) | Text with images or audio | You need the smallest model, or audio input (up to 30 s of speech). |
 
 ## Pricing
 
-The hosted models are billed on input tokens only: $0.02 per million for d1.2 and $0.042 per million for d1.2-ultra. Output is free because decision models do not generate tokens. A request is billed its state, images, and audio once, and each question adds its own tokens (its instructions, options, and answer slots). See [Pricing](/lfm/models/d1#pricing) for how images and audio are counted.
-
-The models are available through the [Liquid Console](https://console.liquid.ai). See the [Liquid AI pricing page](https://www.liquid.ai/pricing) for current prices and available credits. `d1.1`, `d1-ultra`, and the earlier `d1` are [deprecated](/lfm/help/deprecations#deprecated-api-models).
+Hosted models bill input tokens only; see [pricing and token accounting](/lfm/models/d1#pricing). [Liquid Console](https://console.liquid.ai/dashboard/models) lists current rates, availability, and limits. Older hosted models are listed under [Deprecations](/lfm/help/deprecations#deprecated-api-models).
 
 d1-2B, d1-omni-2B, and d1-omni-600M are open-weight models under the [LFM Open License](/lfm/help/model-license) and free to run on your own hardware.
 
@@ -100,13 +99,9 @@ Every question you ask a decision model uses one of three core types, or one of 
 | Where something is in a picture | **Box**, **Boxes** | Where is the signature on this form? |
 | A quantity, with a likely range | **Number** with `range` | How many people are in this photo? |
 
-- **Noul**: A yes/no question that returns a probability between 0 and 1. "Is this message spam?" might return `0.92`.
-- **Choice**: A pick-one-from-many question that returns a probability distribution over named options.
-- **Score**: A rate-on-a-scale question that returns a probability-weighted position on an ordered rubric.
-
 ### Typed Answers
 
-[d1.2](/lfm/models/d1#typed-answers), [d1.2-ultra](/lfm/models/d1#typed-answers), [d1-2B](/lfm/models/d1-2b), and [d1-omni-2B](/lfm/models/d1-omni-2b) add typed answers on top of the three core types. Every question has a `type` and `instructions`, and every answer repeats its `type`. The table below uses the open-weight models' Python syntax (`True`, `None`). On the Liquid API, the same fields are JSON (`true`, `null`). See [Typed Answers](/lfm/models/d1#typed-answers) for API examples.
+[Hosted d1 models](/lfm/models/d1#typed-answers), [d1-2B](/lfm/models/d1-2b), and [d1-omni-2B](/lfm/models/d1-omni-2b) support the types below. Questions have `type` and `instructions`; answers repeat `type`. This table uses Python's `True` and `None`; HTTP requests use JSON's `true` and `null`. [d1.3-ultra](/lfm/models/d1#d1-3-ultra-features) adds ranked choices, digit-by-digit reads, and audio timestamps.
 
 | Type | Question fields | Answer fields |
 |---|---|---|
@@ -120,7 +115,7 @@ Every question you ask a decision model uses one of three core types, or one of 
 | `spans` (Liquid API only) | `max` (optional): the most passages to read, from 1 to 64 (16 by default) | `spans` (each with its `text`, `span`, and `found`), `count`, `at_least`, `presence` |
 
 - **Missing values:** a value or a box is missing when `found` is under 0.5. Its value, `text`, and `span` are then `None`. For `boxes`, instances under 0.5 are left out.
-- **Values are read, not converted:** `number` and `date` are parsed from the span. For example, `4 %` reads as `4` with the unit `%`. A value that is found but can't be parsed keeps its span, and the value is `None`.
+- **Span-based reads:** `number` and `date` are parsed from the span. For example, `4 %` reads as `4` with the unit `%`. A value that can't be parsed keeps its span, but its value is `None`.
 - **JSON states:** a value found in a JSON state also has a `path`, the RFC 6901 pointer to it. On the Liquid API, send the state as a JSON object to get it.
 - **Estimates:** the model reads an estimate on at most 128 values between `low` and `high`. Estimates have no `found`. They are reliable on counts and scores, less so on free quantities.
 - **`at_least`:** `True` when every instance the model read was present, so the picture may hold more than `count`.
@@ -131,13 +126,7 @@ Calibrate any decision threshold on data from your own use.
 
 ## When to Use Decision Models
 
-Decision models are a good fit when the answer is a structured decision: classification, categorization, routing (tickets, emails, requests), scoring, triage, content moderation, guardrails and safety checks, LLM-as-judge replacement, agent tool-call approval, and model routing or cascades.
-
-With image input, the same primitives support visual inspection, image classification, and decisions based on screenshots. With audio (d1.2, d1.2-ultra, d1-omni-2B, and d1-omni-600M), they support call routing, voice-command routing, and spoken-intent detection. With typed answers, they also read values from documents, find personal data to redact, and locate objects in pictures.
-
-Use a language model instead for free-form text generation, creative writing, multi-turn conversation, complex multi-step reasoning, open-ended Q&A, summarization, and code generation.
-
-To move existing LLM calls to a decision model, see the [Decision Model Guide](/guides/decision-model-guide).
+Use d1 for structured decisions or extraction. Keep a language model for free-form writing, conversation, and open-ended reasoning. The [Decision Model Guide](/guides/decision-model-guide) shows how to replace suitable LLM calls.
 
 ## Examples
 
