@@ -1,6 +1,6 @@
 ---
 title: "Hosted d1 Models"
-description: "Use d1.3-ultra, d1.2, and d1.2-ultra via the Liquid API: structured decisions from text, images, and audio"
+description: "Use d1.3-ultra, d1.3, d1.2, and d1.2-ultra via the Liquid API: structured decisions from text, images, and audio"
 ---
 
 <a href="/lfm/models/decision-models" className="back-button">← Back to Decision Models</a>
@@ -12,8 +12,9 @@ Pass the model ID as `model`. [Liquid Console](https://console.liquid.ai/dashboa
 | Model | Inputs | Input price (per 1M tokens) | Input limit per question | Description |
 | ----- | ----- | ----- | ----- | ----- |
 | `d1.3-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Most capable; supports [additional question types](#d1-3-ultra-features). |
+| `d1.3` | Text, images, audio | TODO | TODO | Faster and lower cost; supports [additional question types](#d1-3-ultra-features). |
 | `d1.2-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Previous ultra model. |
-| `d1.2` | Text, images, audio | $0.02 | 65,536 tokens | Default for faster, lower-cost decisions. |
+| `d1.2` | Text, images, audio | $0.02 | 65,536 tokens | Previous model. |
 
 The input limit includes the question, state, and media. Each question also has a 250,000-byte text limit, which Chinese, Japanese, or Korean text can reach first.
 
@@ -702,7 +703,7 @@ if team_confidence < 0.5:
 
 ## Typed Answers
 
-d1.3-ultra, d1.2, and d1.2-ultra answer five more tasks with the same endpoint and request format. Every question has a `type` and `instructions`, and every answer repeats its `type`. The deprecated models (`d1`, `d1.1`, and `d1-ultra`) return `422` on these questions.
+d1.3, d1.3-ultra, d1.2, and d1.2-ultra answer five more tasks with the same endpoint and request format. Every question has a `type` and `instructions`, and every answer repeats its `type`. The deprecated models (`d1`, `d1.1`, and `d1-ultra`) return `422` on these questions.
 
 | Task | Question | Question fields | Answer fields |
 | ----- | ----- | ----- | ----- |
@@ -958,7 +959,7 @@ response = requests.post(
 
 ### Typed Answer Tips
 
-- **Read from text:** span-based reads need text in `state`. Supply OCR or a PDF's text layer, or use d1.3-ultra's [`"parts": true`](#read-numbers-and-dates-from-images-and-audio) for numbers and dates in images or audio.
+- **Read from text:** span-based reads need text in `state`. Supply OCR or a PDF's text layer, or use d1.3 or d1.3-ultra's [`"parts": true`](#read-numbers-and-dates-from-images-and-audio) for numbers and dates in images or audio.
 - **Positions:** `span` counts Unicode code points of the state, end excluded.
 - **JSON states:** when `state` is a JSON object (not a string), positions count the state as rendered with 2-space indentation, and each value read also has a `path`, the [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) of the string it lies in, such as `/customer/phone`.
 - **Ask spans on their own:** a `spans` question asked in the same request as other question types can return fewer passages. Send it in its own request for the best recall.
@@ -966,7 +967,7 @@ response = requests.post(
 
 ## d1.3-ultra Features
 
-These features require `d1.3-ultra` and direct HTTP requests; the TypeSafe SDKs don't support them. Other hosted models return `422`.
+These features require `d1.3` or `d1.3-ultra` and direct HTTP requests; the TypeSafe SDKs don't support them. Other hosted models return `422`.
 
 ### Rank Options
 
@@ -1387,7 +1388,7 @@ A request is billed its images once, however many questions it asks: two questio
 
 ## Audio Inputs
 
-d1.3-ultra, d1.2, and d1.2-ultra also take audio. A clip can be what you ask about, such as a call, a voice message, or a recording to check for a siren. Questions are always written as text. d1.3-ultra can also [find moments in the recording](#find-moments-in-audio).
+d1.3, d1.3-ultra, d1.2, and d1.2-ultra also take audio. A clip can be what you ask about, such as a call, a voice message, or a recording to check for a siren. Questions are always written as text. d1.3-ultra can also [find moments in the recording](#find-moments-in-audio).
 
 ### Recordings to Decide On
 
@@ -1465,7 +1466,7 @@ You can combine clips with a text state and with images in the same request, for
 The 4.5 MB request limit usually binds first for uncompressed WAV, which fits about 100 seconds of 16-bit mono PCM audio at 16 kHz. Send MP3, FLAC, or OGG as is to fit longer recordings, up to the 300-second limit.
 
 <Note>
-If a request returns an error saying the model does not accept audio, audio input is not available for that model. Use `d1.3-ultra`, `d1.2`, or `d1.2-ultra`.
+If a request returns an error saying the model does not accept audio, audio input is not available for that model. Use `d1.3`, `d1.3-ultra`, `d1.2`, or `d1.2-ultra`.
 </Note>
 
 ### Audio Token Usage
