@@ -11,8 +11,8 @@ Pass the model ID as `model`. [Liquid Console](https://console.liquid.ai/dashboa
 
 | Model | Inputs | Input price (per 1M tokens) | Input limit per question | Description |
 | ----- | ----- | ----- | ----- | ----- |
-| `d1.3-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Most capable; supports [additional question types](#d1-3-ultra-features). |
-| `d1.3` | Text, images, audio | TODO | TODO | Faster and lower cost; supports [additional question types](#d1-3-ultra-features). |
+| `d1.3-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Most capable; supports [additional question types](#d1-3-ultra-and-d1-3-features). |
+| `d1.3` | Text, images, audio | TODO | TODO | Faster and lower cost; supports [additional question types](#d1-3-ultra-and-d1-3-features). |
 | `d1.2-ultra` | Text, images, audio | $0.042 | 65,536 tokens | Previous ultra model. |
 | `d1.2` | Text, images, audio | $0.02 | 65,536 tokens | Previous model. |
 
@@ -965,7 +965,7 @@ response = requests.post(
 - **Ask spans on their own:** a `spans` question asked in the same request as other question types can return fewer passages. Send it in its own request for the best recall.
 - **Thresholds:** calibrate any decision threshold on `found`, `presence`, or a probability on data from your own use.
 
-## d1.3-ultra Features
+## d1.3-ultra and d1.3 Features
 
 These features require `d1.3` or `d1.3-ultra` and direct HTTP requests; the TypeSafe SDKs don't support them. Other hosted models return `422`.
 
