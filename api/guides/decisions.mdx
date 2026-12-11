@@ -97,7 +97,7 @@ curl https://api.liquid.ai/decisions/v1/systemone \
 | Number, Date with `parts` | A value read digit by digit from an image or audio. | Amounts on receipts, numbers said in calls. |
 | Time, Times | Where something is said in an audio clip. | Finding moments in calls. |
 
-The last three require `d1.3-ultra` ([examples](/lfm/models/d1#d1-3-ultra-features)).
+The last three require `d1.3-ultra` ([examples](/lfm/models/d1#d1-3-ultra-and-d1-3-features)).
 
 The TypeSafe SDKs support Noul, Score, and Choice without `multiple` or `order`. Use HTTP for other question types and for images or audio; see [Typed Answers](/lfm/models/d1#typed-answers).
 
@@ -106,8 +106,9 @@ The TypeSafe SDKs support Noul, Score, and Choice without `multiple` or `order`.
 | Model | Input | Use it for |
 | ----- | ----- | ---------- |
 | `d1.3-ultra` | Text, images, audio | Harder decisions. |
+| `d1.3` | Text, images, audio | The default decision model. |
 | `d1.2-ultra` | Text, images, audio | Previous ultra model. |
-| `d1.2` | Text, images, audio | The default decision model. |
+| `d1.2` | Text, images, audio | Previous model. |
 
 Requests allow up to 4.5 MB and 128 questions; validation errors return `422`. See [pricing](/lfm/models/d1#pricing) for input-token billing and [deprecations](/lfm/help/deprecations#deprecated-api-models) for older models.
 

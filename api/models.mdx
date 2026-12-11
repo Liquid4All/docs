@@ -25,9 +25,10 @@ Call these through the [decisions endpoint](/api/guides/decisions). They answer 
 
 | Model | Input | Context window | Best for |
 | ----- | ----- | -------------- | -------- |
-| `d1.3-ultra` | Text, images, audio | 65,536 | Most capable; supports [additional question types](/lfm/models/d1#d1-3-ultra-features). |
+| `d1.3-ultra` | Text, images, audio | 65,536 | Most capable. Supports [additional question types](/lfm/models/d1#d1-3-ultra-and-d1-3-features). |
+| `d1.3` | Text, images, audio | 65,536 | Default for faster, lower cost decisions. Supports [additional question types](/lfm/models/d1#d1-3-ultra-and-d1-3-features). |
 | `d1.2-ultra` | Text, images, audio | 65,536 | The previous ultra model. |
-| `d1.2` | Text, images, audio | 65,536 | Default for faster, lower-cost decisions. |
+| `d1.2` | Text, images, audio | 65,536 | The previous model. |
 
 `d1.1`, `d1-ultra`, and `d1` are deprecated but still served. Use `d1.2` or `d1.3-ultra` instead. See [Deprecations](/lfm/help/deprecations#deprecated-api-models).
 
