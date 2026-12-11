@@ -1125,7 +1125,41 @@ print(response.json()["answers"])
 }
 ```
 
-`start` and `end` are seconds into the clip. `times` accepts `max` from 1 to 64 (default 16); `at_least` means all slots were filled, so more passages may exist. A `time` answer has `start`, `end`, and `found`; when `found` is below 0.5, both times are `null`.
+`start` and `end` are seconds into the clip. `times` accepts `max` from 1 to 64 (default 16): the model reads up to `max` passages. `presence` holds the probability of each of these slots, in order, and `times` keeps those of at least 0.5. `at_least` is `true` when every slot was used, so the clip may hold more passages than `count`: raise `max` to read them.
+
+A `time` question returns one passage, such as the first time something is said:
+
+```python
+import base64
+import os
+import pathlib
+
+import requests
+
+clip = base64.b64encode(pathlib.Path("call.wav").read_bytes()).decode("ascii")
+
+response = requests.post(
+    "https://api.liquid.ai/decisions/v1/systemone",
+    headers={"Authorization": f"Bearer {os.environ['LIQUID_API_KEY']}"},
+    json={
+        "model": "d1.3-ultra",
+        "state": None,
+        "audio": [f"data:audio/wav;base64,{clip}"],
+        "questions": {
+            "first_refund": {
+                "type": "time",
+                "instructions": "When does the caller first ask for a refund?",
+            },
+        },
+    },
+    timeout=120,
+)
+response.raise_for_status()
+answer = response.json()["answers"]["first_refund"]
+print(answer["start"], answer["end"], answer["found"])
+```
+
+A `time` answer has `start` and `end` in seconds, and `found`, the probability that the passage is in the clip. When `found` is below 0.5, both times are `null`.
 
 ## Image Inputs
 
