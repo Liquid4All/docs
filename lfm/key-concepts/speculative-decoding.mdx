@@ -1,7 +1,7 @@
 ---
 title: "Speculative Decoding"
-description: "Speed up LFM2.5 text and vision models with DSpark draft models in SGLang, llama.cpp, and MLX-VLM, with no change to output."
-keywords: ["speculative decoding", "DSpark", "draft model", "drafter", "MTP", "faster inference"]
+description: "Speed up LFM3 and LFM2.5 text and vision models with DSpark and DFlash2 draft models in SGLang, llama.cpp, and MLX-VLM, with no change to output."
+keywords: ["speculative decoding", "DFlash2", "DSpark", "draft model", "drafter", "MTP", "faster inference"]
 ---
 
 import { DsparkSglang } from "/snippets/quickstart/dspark-sglang.mdx";
@@ -10,7 +10,40 @@ import { DsparkMlxVlm } from "/snippets/quickstart/dspark-mlx-vlm.mdx";
 
 Speculative decoding makes generation faster without changing what the model outputs. A small **draft model** proposes several tokens ahead, and the **target model** checks all of them in a single forward pass. The target keeps every token it agrees with and corrects the first one it does not.
 
-## Available draft models
+## LFM3 models
+
+### Available drafters
+
+| Target model | DFlash2 Drafter (HF) | DSpark Drafter (HF) |
+| ----- | ----- | ----- |
+| [LFM3-1.7B](/lfm/models/lfm3-1.7b) | [✓](https://huggingface.co/LiquidAI/LFM3-1.7B-DFlash2) | [✓](https://huggingface.co/LiquidAI/LFM3-1.7B-DSpark) |
+| [LFM3-VL-2B](/lfm/models/lfm3-vl-2b) | [✓](https://huggingface.co/LiquidAI/LFM3-VL-2B-DFlash2) | [✓](https://huggingface.co/LiquidAI/LFM3-VL-2B-DSpark) |
+
+DFlash2 drafters give the largest speedup on chips with spare compute, such as Apple M5. DSpark drafters are an alternative for devices with less spare compute, such as Apple M4 chips. All LFM3 drafters, including their GGUF versions, are in the [LFM3 drafters collection](https://huggingface.co/collections/LiquidAI/lfm3-drafters-6b23ec765c7b18808ac4f99a).
+
+### Run with lfm3-metal
+
+[lfm3-metal](https://github.com/Liquid4All/lfm3-metal) is Liquid AI's Metal 4 inference engine for LFM3-1.7B and LFM3-VL-2B. It verifies a tree of draft paths in one pass, which gives the largest speedup. It needs a Mac with an M5 chip or newer, Xcode Command Line Tools, and [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/Liquid4All/lfm3-metal.git
+cd lfm3-metal
+make
+uv run chat.py            # LFM3-1.7B
+uv run chat.py --vision   # LFM3-VL-2B
+```
+
+The first run downloads the Q4_0 model and DFlash2 drafter from Hugging Face and takes about a minute. With `--vision`, `/image PATH` attaches a picture to the next message. Each reply ends with its prefill speed, decode speed, and the number of tokens accepted per target pass.
+
+Options:
+
+- `--plain`: runs without the drafter, to compare speed.
+- `--greedy`: greedy decoding. By default, the chat uses the model card's sampling parameters.
+- `--nodes N`: the size of the draft tree (default 15).
+
+## LFM2.5 models
+
+### Available drafters
 
 | Target model | DSpark Drafter (HF) | DSpark Drafter (GGUF) |
 | ----- | ----- | ----- |
@@ -22,7 +55,9 @@ Speculative decoding makes generation faster without changing what the model out
 | **Vision Language Models** | | |
 | [LFM2.5-VL-3B](/lfm/models/lfm25-vl-3b) | [✓](https://huggingface.co/LiquidAI/LFM2.5-VL-3B-DSpark) | [✓](https://huggingface.co/LiquidAI/LFM2.5-VL-3B-DSpark-GGUF) |
 
-## Supported inference engines
+### Supported inference engines
+
+LFM2.5 DSpark drafters run in these engines:
 
 | Engine | Text drafters | Vision drafters |
 |---|---|---|
@@ -30,7 +65,7 @@ Speculative decoding makes generation faster without changing what the model out
 | [llama.cpp](/deployment/on-device/llama-cpp) | ✓ | ✓ |
 | [MLX-VLM](/deployment/on-device/mlx) | ✗ | ✓ |
 
-## Run with text models
+### Run with text models
 
 <Tabs>
   <Tab title="SGLang">
@@ -41,7 +76,7 @@ Speculative decoding makes generation faster without changing what the model out
   </Tab>
 </Tabs>
 
-## Run with vision models
+### Run with vision models
 
 <Tabs>
   <Tab title="SGLang">
@@ -64,7 +99,7 @@ Speculative decoding makes generation faster without changing what the model out
 </Accordion>
 
 <Accordion title="What speculative decoding methods are supported for LFMs?">
-  Only DSpark. Liquid AI publishes DSpark draft models for the models listed in [Available draft models](#available-draft-models). Other methods, such as DFlash, DFlash2, EAGLE, and multi-token prediction (MTP), are not supported. LFM models do not include MTP heads, so engine options such as vLLM's `--speculative-config` with `"method": "mtp"` do not work with them.
+  DFlash2 and DSpark. Liquid AI publishes draft models for the models listed in [LFM3 models](#lfm3-models) and [LFM2.5 models](#lfm2-5-models). Other methods, such as DFlash, EAGLE, and multi-token prediction (MTP), are not supported. LFM models do not include MTP heads, so engine options such as vLLM's `--speculative-config` with `"method": "mtp"` do not work with them.
 </Accordion>
 
 <Accordion title="Why is the speedup smaller with quantized models?">
