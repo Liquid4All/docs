@@ -17,6 +17,10 @@ LFM3-1.7B is Liquid AI's text model for local agents and specialized application
   <a href="https://huggingface.co/LiquidAI/LFM3-1.7B-ONNX" style={{padding: '0.35rem 0.7rem', borderRadius: '4px', fontSize: '0.85rem', fontWeight: 600, textDecoration: 'none', backgroundColor: '#86efac'}}><span style={{color: '#000'}}>ONNX</span></a>
   <a href="https://huggingface.co/LiquidAI/LFM3-1.7B-FP8" style={{padding: '0.35rem 0.7rem', borderRadius: '4px', fontSize: '0.85rem', fontWeight: 600, textDecoration: 'none', backgroundColor: '#fca5a5'}}><span style={{color: '#000'}}>FP8</span></a>
   <a href="https://huggingface.co/LiquidAI/LFM3-1.7B-NVFP4" style={{padding: '0.35rem 0.7rem', borderRadius: '4px', fontSize: '0.85rem', fontWeight: 600, textDecoration: 'none', backgroundColor: '#a5f3fc'}}><span style={{color: '#000'}}>NVFP4</span></a>
+  <a href="https://huggingface.co/LiquidAI/LFM3-1.7B-DFlash2" style={{padding: '0.35rem 0.7rem', borderRadius: '4px', fontSize: '0.85rem', fontWeight: 600, textDecoration: 'none', backgroundColor: '#f9a8d4'}}><span style={{color: '#000'}}>DFlash2</span></a>
+  <a href="https://huggingface.co/LiquidAI/LFM3-1.7B-DFlash2-GGUF" style={{padding: '0.35rem 0.7rem', borderRadius: '4px', fontSize: '0.85rem', fontWeight: 600, textDecoration: 'none', backgroundColor: '#f9a8d4'}}><span style={{color: '#000'}}>DFlash2 GGUF</span></a>
+  <a href="https://huggingface.co/LiquidAI/LFM3-1.7B-DSpark" style={{padding: '0.35rem 0.7rem', borderRadius: '4px', fontSize: '0.85rem', fontWeight: 600, textDecoration: 'none', backgroundColor: '#f9a8d4'}}><span style={{color: '#000'}}>DSpark</span></a>
+  <a href="https://huggingface.co/LiquidAI/LFM3-1.7B-DSpark-GGUF" style={{padding: '0.35rem 0.7rem', borderRadius: '4px', fontSize: '0.85rem', fontWeight: 600, textDecoration: 'none', backgroundColor: '#f9a8d4'}}><span style={{color: '#000'}}>DSpark GGUF</span></a>
 </div>
 
 ## Specifications
@@ -177,6 +181,21 @@ For local agent setup, see the [Agent Harnesses guide](/examples/agent-harnesses
 Reasoning is enabled by default. You can set `enable_thinking=False` for direct answers, but the model may still emit reasoning or give inconsistent answers, particularly for reasoning-heavy tasks. We recommend leaving thinking on. Leave room for the reasoning in your token limit. See [Thinking](/lfm/key-concepts/thinking) for guidance on how to use it, and [Chat Template](/lfm/key-concepts/chat-template) and [Tool Use](/lfm/key-concepts/tool-use) for the message format.
 
 For math and science, use `temperature=1.0`, `top_p=0.95`, `top_k=20`, and `repetition_penalty=1.0` instead of the general generation parameters.
+
+## Speculative Decoding
+
+LFM3-1.7B has a DFlash2 drafter that makes generation faster without changing the output. On a Mac with an M5 chip or newer, run it with [lfm3-metal](https://github.com/Liquid4All/lfm3-metal), Liquid AI's Metal 4 inference engine for LFM3. It needs Xcode Command Line Tools and [uv](https://docs.astral.sh/uv/). lfm3-metal also runs on iPhone 17 and iPhone 18 (A19 and A20 chips) with iOS 27 or newer, through the [iOS app in its `ios/` folder](https://github.com/Liquid4All/lfm3-metal/tree/main/ios).
+
+```bash
+git clone https://github.com/Liquid4All/lfm3-metal.git
+cd lfm3-metal
+make
+uv run chat.py
+```
+
+The first run downloads the Q4_0 model and drafter from Hugging Face and takes about a minute. Add `--plain` to run without the drafter and compare speed. 
+See [Speculative Decoding](/lfm/key-concepts/speculative-decoding) for how drafters work. 
+For devices with less spare compute, such as Apple M4 chips, use the [LFM3-1.7B-DSpark](https://huggingface.co/LiquidAI/LFM3-1.7B-DSpark) drafter.
 
 ## Defer Loading and Tool Search
 
