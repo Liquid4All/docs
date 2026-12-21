@@ -23,7 +23,7 @@ DFlash2 drafters give the largest speedup on chips with spare compute, such as A
 
 ### Run with lfm3-metal
 
-[lfm3-metal](https://github.com/Liquid4All/lfm3-metal) is Liquid AI's Metal 4 inference engine for LFM3-1.7B and LFM3-VL-2B. It verifies a tree of draft paths in one pass, which gives the largest speedup. It needs a Mac with an M5 chip or newer, Xcode Command Line Tools, and [uv](https://docs.astral.sh/uv/).
+[lfm3-metal](https://github.com/Liquid4All/lfm3-metal) is Liquid AI's Metal 4 inference engine for LFM3-1.7B and LFM3-VL-2B. It verifies a tree of draft paths in one pass, which gives the largest speedup. It needs a Mac with an M5 chip or newer, Xcode Command Line Tools, and [uv](https://docs.astral.sh/uv/). It also runs on iPhone 17 and iPhone 18 (A19 and A20 chips) with iOS 27 or newer, through the [iOS app in its `ios/` folder](https://github.com/Liquid4All/lfm3-metal/tree/main/ios).
 
 ```bash
 git clone https://github.com/Liquid4All/lfm3-metal.git

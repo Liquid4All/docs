@@ -184,7 +184,7 @@ For math and science, use `temperature=1.0`, `top_p=0.95`, `top_k=20`, and `repe
 
 ## Speculative Decoding
 
-LFM3-1.7B has a DFlash2 drafter that makes generation faster without changing the output. On Apple M5 and newer, run it with [lfm3-metal](https://github.com/Liquid4All/lfm3-metal), Liquid AI's Metal 4 inference engine for LFM3. It needs Xcode Command Line Tools and [uv](https://docs.astral.sh/uv/).
+LFM3-1.7B has a DFlash2 drafter that makes generation faster without changing the output. On a Mac with an M5 chip or newer, run it with [lfm3-metal](https://github.com/Liquid4All/lfm3-metal), Liquid AI's Metal 4 inference engine for LFM3. It needs Xcode Command Line Tools and [uv](https://docs.astral.sh/uv/). lfm3-metal also runs on iPhone 17 and iPhone 18 (A19 and A20 chips) with iOS 27 or newer, through the [iOS app in its `ios/` folder](https://github.com/Liquid4All/lfm3-metal/tree/main/ios).
 
 ```bash
 git clone https://github.com/Liquid4All/lfm3-metal.git
