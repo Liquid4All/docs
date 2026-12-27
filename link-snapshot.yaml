@@ -27,6 +27,7 @@ active:
   - /api/reference/large-uploads/create-upload-url
   - /api/reference/models/list-models
   - /api/reference/models/retrieve-model
+  - /api/reference/organization/get-costs
   - /api/reference/overview
   - /api/reference/rate-limits
   - /customization/finetuning-frameworks/datasets
