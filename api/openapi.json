@@ -27,6 +27,9 @@
       "name": "Batches"
     },
     {
+      "name": "Organization"
+    },
+    {
       "name": "Large uploads"
     }
   ],
@@ -543,7 +546,7 @@
                   "images": {
                     "type": "array",
                     "items": {},
-                    "description": "Up to 8 images the questions are about, for models listing `image` in `input_modalities` from GET /decisions/v1/models, including `d1.3-ultra`, `d1.2`, and `d1.2-ultra`. Each is a base64 `data:image/…;base64,` URL or a `{ \"content_type\", \"base64\" }` object: JPEG, PNG, or WebP, 5 MB each, within the 4.5 MB request body limit. Remote image URLs are not accepted. Images come before the state, in order, and every question sees them. Each image costs `ceil(1.5 * ceil(width / 32) * ceil(height / 32))` input tokens, billed once per request. Images may cover at most 10,000 patches together; no image may be more than 100 times as long as it is wide. A `box` or `boxes` question needs exactly one image. Invalid images or limits return 422."
+                    "description": "Up to 16 images the questions are about, for models listing `image` in `input_modalities` from GET /decisions/v1/models, including `d1.3-ultra`, `d1.2`, and `d1.2-ultra`. Each is a base64 `data:image/…;base64,` URL or a `{ \"content_type\", \"base64\" }` object: JPEG, PNG, or WebP, 5 MB each, within the 4.5 MB request body limit. Remote image URLs are not accepted. Images come before the state, in order, and every question sees them. Each image costs `ceil(1.5 * ceil(width / 32) * ceil(height / 32))` input tokens, billed once per request. Images may cover at most 10,000 patches together; no image may be more than 100 times as long as it is wide. A `box` or `boxes` question needs exactly one image. Invalid images or limits return 422."
                   },
                   "audio": {
                     "type": "array",
@@ -1231,6 +1234,223 @@
             "schema": {
               "type": "string",
               "example": "batch_abc123"
+            }
+          }
+        ]
+      }
+    },
+    "/openai/v1/organization/costs": {
+      "get": {
+        "operationId": "organization-costs",
+        "summary": "Get costs",
+        "description": "Get your organization's cost per UTC day, across all of its API keys. Each amount is in US dollars, given at list price (the sum of the `usage.cost` of the day's successful requests), with your organization's discount, and with the discount taken off. Credits are not taken off. A model you are not billed for costs 0. The last 90 days are available. A day is final once `complete_through` reaches its `end_time`, about two hours after the day ends; until then its amount can still grow.",
+        "tags": [
+          "Organization"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "object": "page",
+                  "data": [
+                    {
+                      "object": "bucket",
+                      "start_time": 1796083200,
+                      "end_time": 1796169600,
+                      "results": [
+                        {
+                          "object": "organization.costs.result",
+                          "amount": {
+                            "value": 12,
+                            "currency": "usd"
+                          },
+                          "discount_amount": {
+                            "value": 1.8,
+                            "currency": "usd"
+                          },
+                          "discounted_amount": {
+                            "value": 10.2,
+                            "currency": "usd"
+                          },
+                          "model": "$MODEL_ID"
+                        }
+                      ]
+                    }
+                  ],
+                  "has_more": false,
+                  "next_page": null,
+                  "pricing": "list_price",
+                  "complete_through": 1796176800
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "description": "Always \"page\"."
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "object": {
+                            "type": "string",
+                            "description": "Always \"bucket\"."
+                          },
+                          "start_time": {
+                            "type": "integer",
+                            "description": "Unix timestamp (seconds) of the start of the day."
+                          },
+                          "end_time": {
+                            "type": "integer",
+                            "description": "Unix timestamp (seconds) of the end of the day."
+                          },
+                          "results": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "object": {
+                                  "type": "string",
+                                  "description": "Always \"organization.costs.result\"."
+                                },
+                                "amount": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "type": "number",
+                                      "description": "The cost at list price in US dollars, not rounded to cents."
+                                    },
+                                    "currency": {
+                                      "type": "string",
+                                      "description": "Always \"usd\"."
+                                    }
+                                  }
+                                },
+                                "discount_amount": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "type": "number",
+                                      "description": "What your organization's discount takes off `amount`, 0 without a discount. Each hour of usage gets the discount in effect at the time."
+                                    },
+                                    "currency": {
+                                      "type": "string",
+                                      "description": "Always \"usd\"."
+                                    }
+                                  }
+                                },
+                                "discounted_amount": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "type": "number",
+                                      "description": "The cost after the discount and before credits: `amount` less `discount_amount`."
+                                    },
+                                    "currency": {
+                                      "type": "string",
+                                      "description": "Always \"usd\"."
+                                    }
+                                  }
+                                },
+                                "model": {
+                                  "type": "string",
+                                  "description": "The model id, or null without `group_by=model`."
+                                }
+                              }
+                            },
+                            "description": "One result with the total of the day, 0 with no usage. With `group_by=model`, one result per model used that day, so none on a day with no usage."
+                          }
+                        }
+                      },
+                      "description": "One bucket per UTC day, oldest first, days with no usage included."
+                    },
+                    "has_more": {
+                      "type": "boolean",
+                      "description": "Whether more days follow this page."
+                    },
+                    "next_page": {
+                      "type": "string",
+                      "description": "Pass as `page` to get the next page. Null on the last page."
+                    },
+                    "pricing": {
+                      "type": "string",
+                      "description": "Always \"list_price\": what `amount` is priced at, before discounts and credits."
+                    },
+                    "complete_through": {
+                      "type": "integer",
+                      "description": "Unix timestamp (seconds) that usage is counted up to. A day whose `end_time` is later is still partial."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "curl",
+            "label": "cURL",
+            "source": "curl \"https://api.liquid.ai/openai/v1/organization/costs?start_time=1796083200&group_by=model\" \\\n  -H \"Authorization: Bearer $LIQUID_API_KEY\""
+          }
+        ],
+        "parameters": [
+          {
+            "name": "start_time",
+            "in": "query",
+            "required": true,
+            "description": "The first day to report: a Unix timestamp (seconds) at midnight UTC, within the last 90 days.",
+            "schema": {
+              "type": "integer",
+              "example": 1796083200
+            }
+          },
+          {
+            "name": "end_time",
+            "in": "query",
+            "required": false,
+            "description": "Report the days that start before this Unix timestamp (seconds). Defaults to now.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "bucket_width",
+            "in": "query",
+            "required": false,
+            "description": "The length of each bucket. Only `1d` is supported.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "group_by",
+            "in": "query",
+            "required": false,
+            "description": "Set to `model` for the cost of each model per day. Omit for the total per day.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Days per page, from 1 to 90. Defaults to 31.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "The `next_page` of the previous response, sent with the same other parameters.",
+            "schema": {
+              "type": "string"
             }
           }
         ]

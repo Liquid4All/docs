@@ -338,6 +338,12 @@
                         ]
                       },
                       {
+                        "group": "Organization",
+                        "pages": [
+                          "api/reference/organization/get-costs"
+                        ]
+                      },
+                      {
                         "group": "Large uploads",
                         "pages": [
                           "api/reference/large-uploads/create-upload-url"
