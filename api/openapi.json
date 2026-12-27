@@ -1270,7 +1270,8 @@
                             "value": 1.8,
                             "currency": "usd"
                           },
-                          "discounted_amount": {
+                          "discount_rate": 0.15,
+                          "amount_after_discount": {
                             "value": 10.2,
                             "currency": "usd"
                           },
@@ -1343,7 +1344,11 @@
                                     }
                                   }
                                 },
-                                "discounted_amount": {
+                                "discount_rate": {
+                                  "type": "number",
+                                  "description": "The share of `amount` the discount takes off, from 0 to 1: 0.2 is 20% off. Left out when `discount_amount` is 0. If your discount changed during the day, this is the share taken off the whole day."
+                                },
+                                "amount_after_discount": {
                                   "type": "object",
                                   "properties": {
                                     "value": {

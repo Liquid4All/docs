@@ -133,17 +133,18 @@ curl "https://api.liquid.ai/openai/v1/organization/costs?start_time=1796083200&g
   -H "Authorization: Bearer $LIQUID_API_KEY"
 ```
 
-`start_time` is a Unix timestamp in seconds, at midnight UTC. Leave out `group_by=model` to get one total per day. Each result has three amounts in USD:
+`start_time` is a Unix timestamp in seconds, at midnight UTC. Leave out `group_by=model` to get one total per day. Each result has these amounts in USD, and the discount rate:
 
 | Field | What it is |
 | --- | --- |
 | `amount` | The cost at list price: the sum of `usage.cost` for the day's successful requests. |
 | `discount_amount` | What your account's discount takes off, or 0 if you have none. |
-| `discounted_amount` | The cost after the discount. |
+| `discount_rate` | The share of `amount` the discount takes off, from 0 to 1: `0.2` is 20% off. Left out when `discount_amount` is 0. |
+| `amount_after_discount` | The cost after the discount. |
 
 A few details:
 
-- **Credit is not taken off.** Credit is applied to your bill, not to a day or model, so you can be charged less than `discounted_amount`. Invoices can also differ slightly because of rounding.
+- **Credit is not taken off.** Credit is applied to your bill, not to a day or model, so you can be charged less than `amount_after_discount`. Invoices can also differ slightly because of rounding.
 - **A day is final about two hours after it ends.** Until `complete_through` in the response reaches a day's `end_time`, that day's cost can still grow.
 - **The last 90 days are available.** A response covers up to 31 days unless you set `limit`, to 90 at most. When `has_more` is true, pass `next_page` as `page` to get the days that follow.
 - **Any API key of your organization can read its costs.** Keep that in mind when you share a key.
